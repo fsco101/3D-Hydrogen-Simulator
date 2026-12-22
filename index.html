@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HTK-J101 hydrogen lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interactive 3D solar-hydrogen lab: split water, watch the gases form 2:1, and look inside the cell.">
+<meta name="theme-color" content="#143a32">
+</head>
+<body>
+<header>
+  <h1>HTK-J101</h1>
+  <p>Exp 1: production rate and gas ratio</p>
+  <div class="time">
+    <output id="clock">0.0 s</output>
+    <button id="play" type="button">Pause</button>
+    <button id="reset" type="button">Reset</button>
+    <div class="seg" id="speed" role="group" aria-label="Simulation speed"></div>
+  </div>
+</header>
+
+<main>
+  <section id="stage" aria-label="3D model of the kit">
+    <canvas id="view"></canvas>
+    <div id="veil"></div>
+    <p id="alert" role="status" hidden></p>
+    <div id="no3d" hidden><h2>3D view unavailable</h2><p>This browser could not start 3D graphics. The controls, readings and plot still work.</p></div>
+    <div class="tools">
+      <div class="seg views" id="views" role="group" aria-label="Camera view"></div>
+      <div class="row">
+        <label class="explode" for="explode">Explode <input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+        <button id="labels" type="button" aria-pressed="true">Labels</button>
+        <span class="keys">Move with W A S D, Q and E</span>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <section id="card" class="card" aria-live="polite">
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <h2 id="cardTitle"></h2>
+      <p id="cardText"></p>
+      <div class="row"><button id="back" type="button">Back</button><button id="next" type="button" class="go">Next</button></div>
+    </section>
+
+    <section>
+      <div class="seg wide" id="source" role="group" aria-label="Power source">
+        <button type="button" data-v="dc">DC supply</button><button type="button" data-v="solar">Solar module</button>
+      </div>
+      <div id="dcBox">
+        <label for="volts"><span>Voltage</span><b id="voltsOut"></b></label>
+        <input id="volts" type="range" min="0" max="2.3" step="0.01" value="1.85">
+        <div class="ends"><span>0 V</span><span class="limit">Limit 2.0 V</span><span>2.3 V</span></div>
+      </div>
+      <div id="solarBox" hidden>
+        <label for="bright"><span>Lamp brightness</span><b id="brightOut"></b></label>
+        <input id="bright" type="range" min="0" max="1" step="0.01" value="1">
+        <label for="angle"><span>Lamp angle</span><b id="angleOut"></b></label>
+        <input id="angle" type="range" min="-80" max="80" step="1" value="0">
+        <p class="hint">You can also drag the lamp in the 3D view.</p>
+      </div>
+      <label class="switch" for="fan"><input id="fan" type="checkbox"><span></span>Run the fan from the fuel cell</label>
+    </section>
+
+    <section class="nums" aria-label="Readings">
+      <div><span>Voltage</span><b id="rV"></b></div>
+      <div><span>Current</span><b id="rI"></b></div>
+      <div><span>Power</span><b id="rP"></b></div>
+    </section>
+
+    <section class="gases">
+      <div class="gas h2"><span>Hydrogen, H₂</span><b id="gH"></b><i><u id="bH"></u></i></div>
+      <div class="gas o2"><span>Oxygen, O₂</span><b id="gO"></b><i><u id="bO"></u></i></div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Plot</h2><div class="seg" id="plotKind" role="group" aria-label="Plot"><button type="button" data-v="gas">Gas</button><button type="button" data-v="power">Power</button></div></div>
+      <canvas id="plot" role="img" aria-label="Readings over time"></canvas>
+    </section>
+
+    <section>
+      <h2>Calculated</h2>
+      <dl>
+        <dt>Hydrogen rate</dt><dd id="cRate"></dd>
+        <dt>Gas ratio, H₂ to O₂</dt><dd id="cRatio"></dd>
+        <dt>Charge passed</dt><dd id="cQ"></dd>
+        <dt>H₂ from Faraday’s law</dt><dd id="cTh"></dd>
+        <dt>H₂ produced</dt><dd id="cCo"></dd>
+      </dl>
+    </section>
+
+    <details>
+      <summary>Room conditions</summary>
+      <label for="temp"><span>Temperature</span><b id="tempOut"></b></label>
+      <input id="temp" type="range" min="5" max="45" step="1" value="25">
+      <label for="press"><span>Pressure</span><b id="pressOut"></b></label>
+      <input id="press" type="range" min="80" max="110" step="0.1" value="101.3">
+      <p class="hint" id="vap"></p>
+    </details>
+    <button id="csv" type="button" class="full">Export CSV</button>
+  </aside>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
