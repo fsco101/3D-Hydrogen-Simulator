@@ -1,4 +1,4 @@
-# HTK-J101 hydrogen lab
+# 3D Hydrogen Simulator
 
 An interactive 3D version of a tabletop solar-hydrogen kit, built with three.js. It recreates and extends the [HTK-J101 Simulator](https://htk-j101.netlify.app/).
 

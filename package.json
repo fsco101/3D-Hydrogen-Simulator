@@ -1,5 +1,5 @@
 {
-  "name": "htk-j101-simulator",
+  "name": "3d-hydrogen-simulator",
   "version": "0.1.0",
   "private": true,
   "description": "Interactive 3D solar-hydrogen lab built with three.js",
