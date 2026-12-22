@@ -32,7 +32,7 @@ export const EXPERIMENTS = {
       text: 'The supply steps up to the 2.0 V limit and records the current at each step.' },
     { title: 'Read the decomposition voltage', view: 'electrolyser', set: { dcVolts: 1.85 },
       text: 'Extend the steep part of the curve down to zero current. Where that dashed line lands is the decomposition voltage.' },
-    { title: 'See the layers', view: 'ribs',
+    { title: 'See the layers', view: 'cell',
       text: 'The extra voltage above 1.23 V is lost in these layers: at the electrodes, in the membrane and in the metal contacts.' },
   ] },
   4: { tab: 'Efficiency', steps: [
@@ -67,5 +67,5 @@ export const PARTS = {
   fan: ['Fan', 'A load of about 10 mW that shows the fuel cell is working.'],
   supply: ['DC supply', 'Sets the voltage across the electrolyser. Keep it at or below 2.0 V to protect a real cell.'],
   loadbox: ['Load box', 'A variable resistor with a meter. It shows the voltage, current and resistance.'],
-  base: ['Base', 'A gloss black acrylic plate, 30 cm wide and 15 cm deep, screwed to a ribbed frame on rubber feet. Choose Base below the model to see the layers.'],
+  base: ['Base', 'Four ribbed tiles, 20 × 15 cm each, clipped together from below. Recessed pockets hold the cells and tanks, and two rails run across the right side.'],
 };

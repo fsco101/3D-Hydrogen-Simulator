@@ -3,23 +3,25 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 import { C } from './colors.js';
 import { CAP } from './sim.js';
 import { metal, plastic, glass, canvasTexture, decal, roundedRect, slab, drawDigits } from './studio.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const BENCH = -2.05; // the base stands on a ribbed frame and rubber feet
-const LOW = BENCH + 0.95;
-const LIFT = 4.8; // how far the kit rises above its base when exploded
+const BENCH = -3.2; // top of the platform is y = 0; it stands 3.2 cm above the bench
+const LIFT = 7; // how far the kit rises above its base when exploded
 const TANK_IN = 3.2, MM = 1 / (TANK_IN * TANK_IN); // cm of height per mL
 const GAS_TOP = 3.5, UPPER_FLOOR = 3.85, TANK_H = 9.4;
 const TILT = (50 * Math.PI) / 180; // solar module leans back 50 degrees
 const PANEL_N = V(-Math.sin(TILT), Math.cos(TILT), 0);
-const PANEL_C = V(-12.7, 3.45, 0);
-const LAMP_R = 10.5;
+const PANEL_C = V(-15.3, 3.45, -8.3);
+const LAMP_R = 11.5, RAIL_R = 13;
+// Where the parts stand on the platform, measured from the original simulator
+const SPOT = { ely: [-8, -3.2], fc: [-5.05, 10.45], h2: [-3.9, 3.05], o2: [-11.6, 5.55], fan: [8.7, -1.2] };
+const POCKET = [5.3, 4.6, 0.25]; // width, depth, recess
+const CELL = 0.88; // the cells are scaled to fit their pockets
 
-export function createLab({ mirrorSize = 1024 } = {}) {
+export function createLab() {
   const scene = new THREE.Scene();
   const parts = {}, labels = [], tmp = new THREE.Object3D();
   const cyl = (r1, r2, h, n = 28) => new THREE.CylinderGeometry(r1, r2, h, n);
@@ -33,10 +35,12 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   key.shadow.mapSize.set(2048, 2048);
   Object.assign(key.shadow.camera, { left: -30, right: 28, top: 26, bottom: -24, near: 4, far: 75 });
   key.shadow.bias = -0.0006; key.shadow.normalBias = 0.03; key.shadow.radius = 5;
-  scene.add(key);
+  scene.add(key, new THREE.HemisphereLight(0x000000, 0xc4ceda, 1.5)); // soft light from below, for the ribs underneath
   const bench = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.ShadowMaterial({ opacity: 0.3 }));
   bench.rotation.x = -Math.PI / 2; bench.position.y = BENCH; bench.receiveShadow = true;
-  scene.add(bench);
+  const grid = new THREE.GridHelper(240, 24, 0x8f9aa6, 0x8f9aa6);
+  grid.position.y = BENCH - 0.01; grid.material.transparent = true; grid.material.opacity = 0.28; grid.material.depthWrite = false;
+  scene.add(bench, grid);
   const softTex = canvasTexture(256, 256, (g) => {
     const r = g.createRadialGradient(128, 128, 20, 128, 128, 128);
     r.addColorStop(0, 'rgba(0,0,0,.62)'); r.addColorStop(0.6, 'rgba(0,0,0,.3)'); r.addColorStop(1, 'rgba(0,0,0,0)');
@@ -71,69 +75,74 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     return m;
   };
 
-  /* ---- base plate: gloss black acrylic with a real reflection ---- */
-  const base = part('base', V(0, 0, 0), V(0, LIFT - 0.9, 0), 'Base', [9.5, -0.3, 8]);
-  const frame = part('frame', V(0, 0, 0), V(0, 1.9, 0)), feet = part('feet', V(0, 0, 0), V(0, 0, 0)), screws = part('screws', V(0, 0, 0), V(0, LIFT + 1.4, 0));
-  for (const g of [frame, feet, screws]) g.userData.part = 'base'; // tapping any layer explains the base
-  const gloss = new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.4 });
-  const plan = roundedRect(30, 15, 1.1);
-  const top = gloss.clone(); top.envMapIntensity = 0.2; // the mirror below adds the sharp reflections
-  add(base, slab(plan, 0.55, 0.07), top);
-  // Moulded support frame: rim, crossed ribs and screw bosses
-  const mould = plastic(0x2c3033, 0.58);
-  const rim = roundedRect(29.4, 14.4, 0.9);
-  rim.holes.push(new THREE.Path(roundedRect(28.6, 13.6, 0.6).getPoints(12).reverse()));
-  add(frame, slab(rim, 1.12, 0.03), mould, 0, -0.56, 0);
-  for (let k = -4; k <= 4; k++) add(frame, box(0.2, 0.85, 13.8, 0.05, 2), mould, k * 3.1, -1.05, 0);
-  for (const z of [-3.6, 0, 3.6]) add(frame, box(28.8, 0.85, 0.2, 0.05, 2), mould, 0, -1.05, z);
-  for (const x of [-7, 7]) add(frame, box(5.6, 0.14, 5.6, 0.05, 2), mould, x, -0.66, 0); // pads under the two cells
-  for (const x of [-14.2, 14.2]) for (const z of [-6.7, 6.7]) {
-    add(frame, cyl(0.5, 0.56, 1.08), mould, x * 0.985, -1.12, z * 0.97);
-    add(frame, cyl(0.2, 0.2, 0.02), metal(C.brass), x * 0.985, -0.57, z * 0.97); // threaded insert
+  /* ---- base: four ribbed tiles clipped together, as in the original simulator ---- */
+  const shell = new THREE.MeshPhysicalMaterial({ color: 0xc9ced5, roughness: 0.46, clearcoat: 0.3, clearcoatRoughness: 0.3, envMapIntensity: 0.62 });
+  const shade = plastic(0xb4bcc5, 0.6), gapMat = plastic(0x4b545e, 0.8), clipMat = plastic(0x23282e, 0.45), cream = plastic(0xe9ead0, 0.5), alu = metal(0xc9ced2, 0.3);
+  const layer = (name, x, y, z) => { const g = part(name, V(0, 0, 0), V(x, y, z)); g.userData.part = 'base'; return g; };
+  const TW = 20, TD = 15, WALL = 2, T = 0.45, RISE = 4.4;
+  const rectPath = (x, z, w, d) => new THREE.Path([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.Vector2(x + (a * w) / 2, -z + (b * d) / 2)));
+  const pockets = [SPOT.ely, SPOT.fc, SPOT.h2, SPOT.o2], baseParts = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const g = layer(`tile${sx}${sz}`, sx * 3.4, RISE, sz * 2.8), cx = (sx * TW) / 2, cz = (sz * TD) / 2, w = TW - 0.13, d = TD - 0.13;
+    baseParts.push(g);
+    const top = roundedRect(w, d, 0.12), at = new THREE.Shape(top.getPoints(6).map((q) => new THREE.Vector2(q.x + cx, q.y - cz)));
+    const mine = pockets.filter(([x, z]) => Math.sign(x) === sx && Math.sign(z) === sz);
+    for (const [x, z] of mine) at.holes.push(rectPath(x, z, POCKET[0], POCKET[1]));
+    if (sx > 0) { at.holes.push(rectPath(10.35, cz, 13.9, 0.8)); for (const x of [2.8, 17.9]) at.holes.push(new THREE.Path().absarc(x, -cz, 0.17, 0, Math.PI * 2)); }
+    add(g, slab(at, 0.32, 0.03), shell);
+    for (const [x, z] of mine) { // recessed pocket: a floor with a dark joint around it
+      add(g, new THREE.BoxGeometry(POCKET[0] + 0.3, 0.12, POCKET[1] + 0.3), gapMat, x, -POCKET[2] - 0.13, z);
+      add(g, new THREE.BoxGeometry(POCKET[0] + 0.4, 0.06, POCKET[1] + 0.4), shade, x, -POCKET[2] - 0.22, z);
+      add(g, box(POCKET[0] - 0.16, 0.16, POCKET[1] - 0.16, 0.04, 2), shell, x, -POCKET[2] - 0.08, z);
+    }
+    // Side walls, then ribs at the thirds and across the middle
+    for (const e of [-1, 1]) {
+      add(g, box(T, WALL - 0.04, d, 0.06, 2), shell, cx + e * (w / 2 - T / 2), -WALL / 2 - 0.02, cz);
+      add(g, box(w, WALL - 0.04, T, 0.06, 2), shell, cx, -WALL / 2 - 0.02, cz + e * (d / 2 - T / 2));
+      add(g, new THREE.BoxGeometry(0.32, 1.55, d - 2 * T), shade, cx + e * (TW / 6), -1.08, cz);
+    }
+    if (sx < 0) add(g, new THREE.BoxGeometry(w - 2 * T, 1.45, 0.32), shade, cx, -1.03, cz);
+    else for (const e of [-1, 1]) add(g, new THREE.BoxGeometry(18.3, 1.45, 0.3), shade, 10.4, -1.03, cz + e * 0.72); // pair of ribs carrying the rail
+    // Cream side pad, one per tile
+    const pad = layer(`pad${sx}${sz}`, sx * 3.4 + (sx === sz ? sx * 2.2 : 0), RISE, sz * 2.8 + (sx === sz ? 0 : sz * 2.2)); baseParts.push(pad);
+    if (sx === sz) add(pad, box(0.55, 1, 4.45, 0.08), cream, sx * 20.25, -1.02, sx > 0 ? 6.2 : -7.5);
+    else add(pad, box(4.45, 1, 0.55, 0.08), cream, sx < 0 ? -6.4 : 8.7, -1.02, sz * 15.25);
+    // Feet at the two outer corners
+    const foot = layer(`foot${sx}${sz}`, sx * 3.4, 0, sz * 2.8); baseParts.push(foot);
+    for (const x of [0.62, 19.35]) {
+      add(foot, box(1.16, 1.5, 1.42, 0.06, 2), shell, sx * x, -2.3, sz * 14.24);
+      add(foot, box(1.08, 0.18, 1.34, 0.04, 2), rubber, sx * x, BENCH + 0.09, sz * 14.24);
+    }
+    if (sx > 0) { // aluminium rail with its two screws
+      const rail = layer(`rail${sz}`, 3.4, RISE + 2, sz * 2.8), pins = layer(`pins${sz}`, 3.4, RISE + 3.4, sz * 2.8); baseParts.push(rail, pins);
+      add(rail, new THREE.BoxGeometry(13.8, 0.1, 0.72), alu, 10.35, -0.42, cz);
+      for (const e of [-1, 1]) add(rail, new THREE.BoxGeometry(13.8, 0.34, 0.09), alu, 10.35, -0.25, cz + e * 0.32);
+      for (const x of [2.8, 17.9]) {
+        add(rail, cyl(0.53, 0.53, 0.9), shade, x, -0.8, cz); // boss under the plate
+        add(pins, cyl(0.2, 0.2, 0.07, 24), steel, x, 0.02, cz); add(pins, cyl(0.085, 0.085, 0.03, 6), blackPlastic, x, 0.06, cz); add(pins, cyl(0.09, 0.09, 1, 12), steel, x, -0.5, cz);
+      }
+    }
   }
-  for (const x of [-12.6, 0, 12.6]) for (const z of [-5.6, 5.6]) {
-    add(feet, cyl(0.75, 0.85, 0.34, 32), rubber, x, -1.87, z);
-    add(feet, cyl(0.3, 0.3, 0.3, 20), rubber, x, -1.6, z);
-  }
-  for (const x of [-14.2, 14.2]) for (const z of [-6.7, 6.7]) { // stainless corner screws
-    add(screws, cyl(0.3, 0.3, 0.1), steel, x, 0.04, z);
-    add(screws, cyl(0.13, 0.13, 0.03, 6), blackPlastic, x, 0.09, z);
-    add(screws, cyl(0.12, 0.12, 1.4, 14), steel, x, -0.7, z);
-  }
-  const mirror = new Reflector(new THREE.ShapeGeometry(roundedRect(29.6, 14.6, 1), 20), {
-    textureWidth: mirrorSize, textureHeight: mirrorSize, clipBias: 0.002, multisample: 4,
-    shader: {
-      name: 'GlossReflection',
-      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
-      vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vView; varying vec3 vN; void main(){ vUv = textureMatrix * vec4(position,1.0); vec4 mv = modelViewMatrix * vec4(position,1.0); vView = -mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vView; varying vec3 vN;
-        void main(){
-          float c = clamp(dot(normalize(vView), normalize(vN)), 0.0, 1.0);
-          float f = 0.13 + 0.75 * pow(1.0 - c, 3.0);
-          gl_FragColor = vec4(texture2DProj(tDiffuse, vUv).rgb * f, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    },
-  });
-  Object.assign(mirror.material, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  mirror.rotation.x = -Math.PI / 2; mirror.position.y = 0.012; mirror.renderOrder = 1;
-  base.add(mirror);
-  const print = decal(29, 14, canvasTexture(2900, 1400, (g) => {
-    g.fillStyle = g.strokeStyle = '#c9cdd0'; g.textAlign = 'center';
-    const block = (x, y, a, b) => { g.font = '600 52px Archivo, sans-serif'; g.fillText(a, x, y); g.font = '400 42px Archivo, sans-serif'; g.fillText(b, x, y + 58); };
-    block(750, 1250, 'PEM electrolyser', '2 H₂O + energy → 2 H₂ + O₂');
-    block(2150, 1250, 'PEM fuel cell', '2 H₂ + O₂ → 2 H₂O + energy');
-    block(1450, 1290, 'Gas storage', '30 mL each');
-    g.lineWidth = 3; g.globalAlpha = 0.65;
-    g.strokeRect(455, 395, 590, 610); g.strokeRect(1855, 395, 590, 610);
-  }), { roughness: 0.3, metalness: 0.4, polygonOffset: false });
-  print.rotation.x = -Math.PI / 2; print.position.y = 0.025; print.renderOrder = 2;
-  base.add(print);
-  const baseShade = contact(37, 21, 0, 0, BENCH); scene.add(baseShade);
+  // Clips that lock neighbouring tiles together, two halves across each joint
+  const clips = layer('clips', 0, RISE - 2.4, 0); baseParts.push(clips);
+  const clip = (x, z, turned) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z); if (turned) g.rotation.y = Math.PI / 2; clips.add(g);
+    for (const e of [-1, 1]) {
+      add(g, box(1.15, 0.7, 2, 0.08), clipMat, e * 1.13, -1.72, 0);
+      add(g, box(1.24, 0.5, 1.4, 0.06), shade, e * 1.13, -1.3, 0);
+      add(g, new THREE.BoxGeometry(1.2, 0.03, 0.06), steel, e * 1.13, -2.08, 0.62);
+    }
+    add(g, box(1.7, 0.16, 0.7, 0.04), steel, 0, -1.55, 0);
+  };
+  for (const z of [11.25, 3.75, -3.75, -11.25]) clip(0, z, false);
+  for (const x of [-10, 10]) clip(x, 0, true);
+  add(clips, new THREE.BoxGeometry(39.6, 0.05, 0.12), gapMat, 0, -0.3, 0); add(clips, new THREE.BoxGeometry(0.12, 0.05, 29.6), gapMat, 0, -0.3, 0); // dark joints
+  // Invisible anchor that carries the label
+  const base = part('base', V(0, 0, 0), V(0, RISE, 0), 'Base', [14, -0.4, 16.4]);
+  const baseShade = contact(48, 38, 0, 0, BENCH); scene.add(baseShade);
 
   /* ---- solar module ---- */
-  const solar = part('solar', V(0, 0, 0), V(-3.5, LIFT + 1, 0), 'Solar module', [-13.4, 8, 0]);
+  const solar = part('solar', V(0, 0, 0), V(-4, LIFT + 1, -2), 'Solar module', [-18.5, 7.6, -8.3]);
   const panel = new THREE.Group();
   panel.position.copy(PANEL_C);
   panel.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), V(Math.cos(TILT), Math.sin(TILT), 0), PANEL_N)); // x across, y up the slope, z out
@@ -157,24 +166,25 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   });
   add(panel, new THREE.PlaneGeometry(10.9, 7.5), cells, 0, 0, 0.005).castShadow = false;
   for (const [w, h, x, y] of [[11.6, 0.34, 0, 3.93], [11.6, 0.34, 0, -3.93], [0.34, 7.6, 5.63, 0], [0.34, 7.6, -5.63, 0]]) add(panel, box(w, h, 0.16, 0.05), blackPlastic, x, y, 0.04);
-  // Folded acrylic bracket behind the module
-  const bracket = add(solar, new THREE.ExtrudeGeometry(roundedRect(6.1, 8, 0.4), { depth: 0.22, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), gloss, -9.35, 3, 0);
-  bracket.rotation.set(-Math.PI / 2, -1.18, -Math.PI / 2, 'YXZ');
-  bracket.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(Math.cos(1.95), Math.sin(1.95), 0), V(0, 0, 1), V(Math.sin(1.95), -Math.cos(1.95), 0)));
+  // Wedge-shaped stand with a closed back, as in the original
+  const wedgeShape = new THREE.Shape([[-17.85, 0.08], [-11.85, 0.08], [-11.85, 6.55], [-12.4, 6.55]].map(([a, b]) => new THREE.Vector2(a, b)));
+  add(solar, new THREE.ExtrudeGeometry(wedgeShape, { depth: 10.9, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 }).translate(0, 0, -5.45), plastic(0x3d454f, 0.5), 0, 0, PANEL_C.z);
+  add(solar, box(6.5, 0.16, 11.5, 0.05), shell, -14.8, 0.08, PANEL_C.z);
+  for (const [z, c] of [[1.2, 0xc02418], [-1.2, 0x141617]]) add(solar, cyl(0.28, 0.28, 0.5).rotateZ(Math.PI / 2), plastic(c, 0.35), -11.6, 1, PANEL_C.z + z);
 
   /* ---- lamp on an arc rail ---- */
   const rig = new THREE.Group();
   scene.add(rig);
   const onArc = (a, r = LAMP_R) => PANEL_C.clone().addScaledVector(PANEL_N, Math.cos(a) * r).addScaledVector(V(0, 0, 1), Math.sin(a) * r);
-  const END = 1.24;
-  const rail = new THREE.CatmullRomCurve3(Array.from({ length: 25 }, (_, k) => onArc(-END + (k / 24) * 2 * END, LAMP_R + 1.5)));
+  const END = 0.95;
+  const rail = new THREE.CatmullRomCurve3(Array.from({ length: 25 }, (_, k) => onArc(-END + (k / 24) * 2 * END, RAIL_R)));
   add(rig, new THREE.TubeGeometry(rail, 90, 0.17, 14), steel);
   for (const a of [-END, END]) {
-    const p = onArc(a, LAMP_R + 1.5);
+    const p = onArc(a, RAIL_R);
     add(rig, cyl(0.2, 0.2, p.y - BENCH), steel, p.x, (p.y + BENCH) / 2, p.z);
-    add(rig, cyl(1.5, 1.6, 0.45, 40), blackPlastic, p.x, BENCH + 0.23, p.z);
+    add(rig, cyl(1, 1.1, 0.4, 40), blackPlastic, p.x, BENCH + 0.23, p.z);
     add(rig, new THREE.SphereGeometry(0.32, 20, 14), blackPlastic, p.x, p.y, p.z);
-    rig.add(contact(5, 5, p.x, p.z, BENCH));
+    rig.add(contact(3.6, 3.6, p.x, p.z, BENCH));
   }
   const lamp = new THREE.Group();
   rig.add(lamp);
@@ -185,7 +195,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff1cf, toneMapped: false });
   const lens = add(lamp, new THREE.CircleGeometry(1.5, 40), bulbMat, 0, 0, 0.95);
   lens.castShadow = false;
-  add(lamp, box(0.5, 0.9, 0.5), blackPlastic, 0, 0, -2.1);
+  add(lamp, box(0.5, 0.9, 0.7), blackPlastic, 0, 0, -1.75);
   const grab = add(lamp, new THREE.SphereGeometry(2.6, 12, 10), new THREE.MeshBasicMaterial({ visible: false }));
   grab.castShadow = false;
   const beamMat = new THREE.ShaderMaterial({
@@ -208,8 +218,9 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     }
   });
   const collectorMat = new THREE.MeshStandardMaterial({ map: meshTex, metalness: 0.85, roughness: 0.38 });
-  function cell(name, x, title, color, dir) {
-    const g = part(name, V(x, 0.05, 0), V(0, LIFT, 0), title, name === 'electrolyser' ? [0, 0.1, 6.9] : [0, 7, 0]);
+  function cell(name, [x, z0], title, color, dir) {
+    const g = part(name, V(x, -0.2, z0), V(0, LIFT, 0), title, [0, name === 'electrolyser' ? 10.6 : 7.4, 0]);
+    g.rotation.y = Math.PI / 2; g.scale.setScalar(CELL); // hydrogen side faces right
     const layers = [];
     const layer = (z, spread) => { const l = new THREE.Group(); l.position.set(0, 2.6, z); l.userData = { z, spread }; g.add(l); layers.push(l); return l; };
     for (const s of [-1, 1]) {
@@ -247,8 +258,8 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     layers[3].add(strip);
     return { layers, active };
   }
-  const ely = cell('electrolyser', -7, 'Electrolyser', '#1a62bd', 1);
-  const fc = cell('fuelcell', 7, 'Fuel cell', '#c9301f', -1);
+  const ely = cell('electrolyser', SPOT.ely, 'Electrolyser', '#1a62bd', -1);
+  const fc = cell('fuelcell', SPOT.fc, 'Fuel cell', '#c9301f', 1);
 
   /* ---- storage tanks: gas below, displaced water above ---- */
   const scale = canvasTexture(420, 800, (g, w, h) => {
@@ -265,8 +276,9 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   const wallGeo = new THREE.ExtrudeGeometry(outer, { depth: TANK_H - 0.3, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 8 }).rotateX(-Math.PI / 2);
   const fillGeo = new THREE.ExtrudeGeometry(roundedRect(TANK_IN, TANK_IN, 0.18), { depth: 1, bevelEnabled: false, curveSegments: 8 }).rotateX(-Math.PI / 2);
   const topGeo = new THREE.ShapeGeometry(roundedRect(TANK_IN, TANK_IN, 0.18), 8).rotateX(-Math.PI / 2);
-  function tank(name, x, z, title, gasName, color) {
-    const g = part(name, V(x, 0, z), V(0, LIFT + 1.8, 0), title, [0, TANK_H + 1.1, 0]);
+  const TANK_PORTS = [[-0.6, 1.25, -1], [0.6, 0.7, -1], [1.1, 3.1, 1]]; // gas in, water back, gas out
+  function tank(name, [x, z], title, gasName, color) {
+    const g = part(name, V(x, -0.22, z), V(0, LIFT + 1.8, 0), title, name === 'h2tank' ? [3.2, 9.4, 0] : [-3.4, 0.3, 4.6]);
     add(g, box(4, 0.3, 4, 0.1), glass({ opacity: 0.16, edge: 0.6 }), 0, 0.15, 0, 3);
     const w1 = add(g, wallGeo, glass({ opacity: 0.06, edge: 0.42, shine: 0.3, side: THREE.FrontSide }), 0, 0.3, 0, 7);
     w1.castShadow = true; // clear acrylic still throws a light shadow
@@ -283,7 +295,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     }));
     badge.position.set(0, 8.4, 1.9); badge.renderOrder = 9;
     g.add(marks, badge);
-    for (const [y, side] of [[1.25, -1], [0.7, -1], [3.15, 1]]) add(g, cyl(0.26, 0.26, 0.6).rotateZ(Math.PI / 2), plastic(0xe9ebea, 0.35), side * 2.05, y, 0);
+    for (const [px, y, side] of TANK_PORTS) add(g, cyl(0.26, 0.26, 0.6).rotateX(Math.PI / 2), plastic(0xdfe2e3, 0.35), px, y, side * 2.05);
     const N = 46;
     const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), glass({ tint: 0xeef6fa, opacity: 0.35, edge: 0.6, shine: 1.1, side: THREE.FrontSide }), N);
     bubbles.frustumCulled = false; bubbles.renderOrder = 4;
@@ -292,25 +304,23 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     return { lower, upper, s1, s2, bubbles, seeds };
   }
   const tanks = {
-    h2: tank('h2tank', -2, 3.3, 'Hydrogen', 'H₂', '#1a62bd'),
-    o2: tank('o2tank', 2, -3.3, 'Oxygen', 'O₂', '#c9301f'),
+    h2: tank('h2tank', SPOT.h2, 'Hydrogen', 'H₂', '#1a62bd'),
+    o2: tank('o2tank', SPOT.o2, 'Oxygen', 'O₂', '#c9301f'),
   };
 
-  /* ---- fan on its folded upright ---- */
-  const fan = part('fan', V(0, 0, 0), V(3, LIFT, 0), 'Fan', [14.4, 11.6, 0]);
-  const upright = new THREE.Group();
-  upright.position.set(12.3, 0.1, 0); upright.rotation.z = -0.36; // leans outward
-  fan.add(upright);
-  const plate = new THREE.Shape();
-  plate.moveTo(-6.3, 0); plate.lineTo(6.3, 0); plate.lineTo(1.7, 8.2); plate.absarc(0, 7.9, 1.75, 0.3, Math.PI - 0.3); plate.lineTo(-6.3, 0);
-  add(upright, new THREE.ExtrudeGeometry(plate, { depth: 0.26, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 3, curveSegments: 24 }).rotateY(Math.PI / 2), gloss);
-  const crease = add(upright, cyl(0.36, 0.36, 12.6).rotateX(Math.PI / 2), gloss, -0.05, 0.02, 0); crease.scale.set(1, 0.8, 1);
+  /* ---- fan on its small stand ---- */
+  const HUB = 4.3;
+  const fan = part('fan', V(SPOT.fan[0], 0, SPOT.fan[1]), V(3.4, LIFT, 0), 'Fan', [0, 8.2, 0]);
+  add(fan, box(3.9, 0.3, 3.2, 0.08), plastic(0xd9dcdc, 0.5), 0, 0.17, 0);
+  add(fan, box(3.98, 0.12, 3.28, 0.05), blackPlastic, 0, 0.06, 0);
+  add(fan, box(0.28, HUB + 0.5, 1.2, 0.08), blackPlastic, 1.75, (HUB + 0.5) / 2 + 0.2, 0);
+  add(fan, box(1.1, 0.28, 1.2, 0.08), blackPlastic, 1.25, 0.42, 0);
   const alongX = (r1, r2, h, n) => cyl(r1, r2, h, n).rotateZ(-Math.PI / 2);
-  add(upright, alongX(1.02, 1.02, 1.5, 44), metal(0xb9bec1, 0.32), -0.78, 7.8, 0);
-  add(upright, alongX(0.95, 0.7, 0.14, 44), blackPlastic, -1.58, 7.8, 0);
-  add(upright, alongX(0.1, 0.1, 2.2, 14), steel, 1, 7.8, 0);
-  for (const z of [-0.5, 0.5]) add(upright, box(0.4, 0.1, 0.24, 0.02), metal(C.brass), -1.72, 7.8, z);
-  const rotor = new THREE.Group(); rotor.position.set(1.7, 7.8, 0); upright.add(rotor);
+  add(fan, alongX(0.86, 0.86, 2.1, 44), plastic(0x23282d, 0.35), 0.55, HUB, 0);
+  add(fan, alongX(0.9, 0.9, 0.3, 44), metal(0xb9bec1, 0.3), -0.45, HUB, 0);
+  add(fan, alongX(0.09, 0.09, 1.2, 14), steel, -0.95, HUB, 0);
+  for (const z of [-0.4, 0.4]) add(fan, box(0.5, 0.1, 0.22, 0.02), metal(C.brass), 2.05, HUB, z);
+  const rotor = new THREE.Group(); rotor.position.set(-1.35, HUB, 0); rotor.scale.setScalar(0.62); rotor.rotation.y = Math.PI; fan.add(rotor);
   add(rotor, alongX(0.5, 0.42, 0.8, 32), blackPlastic);
   add(rotor, new THREE.SphereGeometry(0.42, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2), blackPlastic, 0.4, 0, 0);
   // Two twisted blades
@@ -328,7 +338,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   const blur = new THREE.Mesh(new THREE.CircleGeometry(4.8, 64).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({
     map: canvasTexture(256, 256, (g) => { const r = g.createRadialGradient(128, 128, 8, 128, 128, 126); r.addColorStop(0, 'rgba(235,240,240,.55)'); r.addColorStop(0.75, 'rgba(235,240,240,.4)'); r.addColorStop(0.97, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 256, 256); }),
     transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-  blur.position.copy(rotor.position); blur.renderOrder = 9; upright.add(blur);
+  blur.position.copy(rotor.position); blur.scale.setScalar(0.62); blur.renderOrder = 9; fan.add(blur);
 
   /* ---- bench instruments ---- */
   const screen = (w, h, pw, ph) => {
@@ -349,7 +359,8 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   const ventTex = canvasTexture(512, 256, (g) => { g.fillStyle = '#cfd2d2'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#4a4f52'; for (let k = 0; k < 11; k++) { g.beginPath(); g.roundRect(90 + k * 31, 60, 11, 136, 5); g.fill(); } });
   const words = (g, list, w, h, pw, ph, x, y, z, ink = '#e4e7e8') => { const d = decal(pw, ph, canvasTexture(w, h, (c) => { c.fillStyle = ink; c.textAlign = 'center'; for (const [t, a, b, s = 40, q = 500] of list) { c.font = `${q} ${s}px Archivo, sans-serif`; c.fillText(t, a, b); } })); d.position.set(x, y, z); g.add(d); };
 
-  const supply = part('supply', V(-7.5, BENCH, -14.5), V(0, 0, -2), 'DC supply', [0, 9.4, 0]);
+  const supply = part('supply', V(-29.5, BENCH, 1.5), V(-3, 0, 0), 'DC supply', [0, 9.4, 0]);
+  supply.rotation.y = 0.72;
   add(supply, box(13, 7.6, 8, 0.25), plastic(0xcfd2d2, 0.55), 0, 4.1, 0);
   const vent = decal(6, 4, ventTex, { transparent: false, roughness: 0.55 }); vent.rotation.y = -Math.PI / 2; vent.position.set(-6.51, 4.2, 0); supply.add(vent);
   add(supply, box(12.5, 7.1, 0.3, 0.15), plastic(0x1d2022, 0.5), 0, 4.1, 4);
@@ -361,7 +372,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   words(supply, [['Voltage', 460, 122], ['Current', 690, 122], ['−', 80, 250, 70], ['+', 320, 250, 70]], 800, 330, 8, 3.3, 2, 3.4, 4.162);
   supply.add(contact(17, 12, 0, 0));
 
-  const loadbox = part('loadbox', V(-8, BENCH, 13), V(0, 0, 2.5), 'Load box', [0, 5.6, -1]);
+  const loadbox = part('loadbox', V(-15.5, BENCH, 23), V(0, 0, 3), 'Load box', [0, 5.6, -1]);
   const wedge = new THREE.Shape([[-3, 0], [3, 0], [3, 1.2], [-2.2, 4], [-3, 4]].map(([a, b]) => new THREE.Vector2(a, b)));
   add(loadbox, new THREE.ExtrudeGeometry(wedge, { depth: 9.4, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 3 }).translate(0, 0, -4.7).rotateY(-Math.PI / 2), plastic(0x2a2e31, 0.5), 0, 0.15, 0);
   const face = new THREE.Group(); face.position.set(0, 2.88, 0.45); face.rotation.x = -(Math.PI / 2 - 0.494); loadbox.add(face);
@@ -414,22 +425,34 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   const cellOn = (s, r) => (r.cell.i > 0.002 ? 0.04 + 0.2 * Math.min(1, r.cell.i / 1.2) : 0), fcOn = (s, r) => (r.fc.i > 0.002 ? 0.05 + 0.2 * Math.min(1, r.fc.i / 1.2) : 0), sunOn = (s, r) => (r.solar.i > 0.002 ? 0.05 + 0.5 * r.solar.i : 0);
   const hide = -1, viaDc = (s, r) => (s.exp === 2 || s.exp === 5 || s.source === 'solar' ? hide : cellOn(s, r)), viaSun = (s, r) => (s.exp === 1 && s.source === 'solar' ? cellOn(s, r) : hide);
   const toBox2 = (s, r) => (s.exp === 2 ? sunOn(s, r) : hide), toBox5 = (s, r) => (s.exp === 5 && s.fcLoad === 'box' ? fcOn(s, r) : hide), toFan = (s, r) => (s.exp === 5 && s.fcLoad === 'box' ? hide : fcOn(s, r));
-  link('H2 out', [[-5.95, 3.8, 2.7], [-5.9, 3.8, 3.5], [-5.4, 2.8, 3.95], [-4.9, 1.6, 3.6], [-4.3, 1.25, 3.3]], 'hose', cellOn);
-  link('H2 water', [[-4.3, 0.7, 3.3], [-4.9, 0.6, 3.5], [-5.6, 0.8, 3.9], [-5.95, 1.3, 2.7]], 'hose', () => 0);
-  link('O2 out', [[-5.95, 3.8, -2.7], [-5.9, 3.9, -3.7], [-4.6, 3.2, -4.4], [-2, 1.7, -4], [-0.3, 1.25, -3.3]], 'hose', cellOn);
-  link('O2 water', [[-0.3, 0.7, -3.3], [-2, 0.55, -3.7], [-4.7, 0.7, -4.1], [-5.95, 1.3, -2.7]], 'hose', () => 0);
-  link('H2 feed', [[0.3, 3.15, 3.3], [1.6, 3.2, 3.7], [4, 3.7, 4.4], [5.6, 4, 3.8], [5.95, 3.8, 2.7]], 'hose', fcOn);
-  link('O2 feed', [[4.3, 3.15, -3.3], [4.9, 3.2, -3.6], [5.6, 3.8, -4], [5.95, 3.8, -2.7]], 'hose', fcOn);
-  link('dc+', [[-6.3, -0.35, -9.4], [-6.3, -0.4, -8.2], [-6.9, 1.5, -6.4], [-8, 7.2, -3.2], [-8.2, 7.2, -1.1], [-8.2, 6.1, -0.82]], 'wire', viaDc, RED);
-  link('dc-', [[-8.2, 6.1, 0.82], [-8.25, 7.7, 0.5], [-8.9, 7.7, -2.8], [-9, 1.7, -6.4], [-8.7, -0.4, -8.2], [-8.7, -0.35, -9.4]], 'wire', viaDc, BLACK);
-  link('sun+', [[-10.2, 1.2, -1.6], [-9.6, 1.6, -2.4], [-9.5, 5, -2.6], [-8.8, 7.1, -1.6], [-8.2, 6.1, -0.82]], 'wire', viaSun, RED);
-  link('sun-', [[-8.2, 6.1, 0.82], [-8.8, 7.1, 1.4], [-9.5, 5, 2.4], [-9.6, 1.6, 2.2], [-10.2, 1.2, 1.6]], 'wire', viaSun, BLACK);
-  link('sun box+', [[-10.2, 1.2, -1.6], [-9.7, 1, 0], [-9.8, -0.6, 5], [-9, -0.9, 8.4], [-3.6, -0.8, 11.4], [-4.2, 1.5, 15.6], [-5.8, 0.8, 15.1]], 'wire', toBox2, RED);
-  link('sun box-', [[-4.4, 0.8, 15.1], [-3, 1.3, 15.4], [-2.6, -0.9, 11.4], [-8.4, -0.9, 7.6], [-9.3, 0.5, 4.2], [-9.5, 0.9, 2], [-10.2, 1.2, 1.6]], 'wire', toBox2, BLACK);
-  link('box5+', [[8.2, 6.1, -0.82], [9.4, 7.3, -0.4], [10.4, 5, 3], [10.8, -0.5, 8], [9.9, -0.5, 12.4], [9.2, 1.5, 15.6], [8.2, 0.8, 15.1]], 'wire', toBox5, RED);
-  link('box5-', [[9.6, 0.8, 15.1], [10.9, 1.3, 15.2], [11.6, -0.6, 11.6], [11.4, -0.5, 7], [10.6, 4.6, 3.4], [9.2, 7, 1.4], [8.2, 6.1, 0.82]], 'wire', toBox5, BLACK);
-  link('fan+', [[8.2, 6.1, -0.82], [9, 7.3, -1.3], [10.8, 5.6, -2], [12, 6.2, -1.3], [13.2, 7.95, -0.5]], 'wire', toFan, RED);
-  link('fan-', [[13.2, 7.95, 0.5], [12, 6.2, 1.3], [10.8, 5.4, 2], [9, 7.2, 1.4], [8.2, 6.1, 0.82]], 'wire', toFan, BLACK);
+  // World position of a point on a part, so hoses and leads always meet their ports
+  const on = (name, x, y, z, home) => { const { group: g } = parts[name], q = V(x, y, z).multiplyScalar(name === 'electrolyser' || name === 'fuelcell' ? CELL : 1).applyEuler(g.rotation).add(home ?? parts[name].home); return [q.x, q.y, q.z]; };
+  const off = ([x, y, z], dx = 0, dy = 0, dz = 0) => [x + dx, y + dy, z + dz];
+  const BOX2 = -15.5, BOX5 = -3;
+  const gasPort = (n, s) => on(n, n === 'fuelcell' ? 1.05 : -1.05, 3.75, s * 2.55), waterPort = (n, s) => on(n, -1.05, 1.25, s * 2.55), jack = (n, s) => on(n, n === 'fuelcell' ? -1.2 : 1.2, 5.95, s * 0.82);
+  const tankPort = (n, k) => { const [px, y, s] = TANK_PORTS[k]; return on(n, px, y, s * 2.3); };
+  const E = 'electrolyser', FC = 'fuelcell';
+  { const a = gasPort(E, 1), b = tankPort('h2tank', 0); link('H2 out', [a, off(a, 0.9), [-4.7, 2.7, -1.6], off(b, 0, 0.1, -0.9), b], 'hose', cellOn); }
+  { const a = tankPort('h2tank', 1), b = waterPort(E, 1); link('H2 water', [a, off(a, 0.1, 0, -1), [-4, 0.6, -1.9], off(b, 0.8, -0.1), b], 'hose', () => 0); }
+  { const a = gasPort(E, -1), b = tankPort('o2tank', 0); link('O2 out', [a, off(a, -0.9), [-12, 2.8, -1.1], off(b, 0, 0.1, -1.1), b], 'hose', cellOn); }
+  { const a = tankPort('o2tank', 1), b = waterPort(E, -1); link('O2 water', [a, off(a, 0, 0, -1.2), [-11, 0.6, -1.2], off(b, -0.8, -0.1), b], 'hose', () => 0); }
+  { const a = tankPort('h2tank', 2), b = gasPort(FC, 1); link('H2 feed', [a, off(a, 0.4, 0, 0.9), [-0.9, 3.1, 7.6], [-1.1, 3.2, 9.2], off(b, 0.8), b], 'hose', fcOn); }
+  { const a = tankPort('o2tank', 2), b = gasPort(FC, -1); link('O2 feed', [a, off(a, 0.1, -0.2, 1), [-9.4, 2.7, 9.4], off(b, -0.9), b], 'hose', fcOn); }
+  const sup = (x, y, z) => on('supply', x, y, z), box2 = (x, y, z) => on('loadbox', x, y, z, V(BOX2, BENCH, 23)), box5 = (x, y, z) => on('loadbox', x, y, z, V(BOX5, BENCH, 23));
+  { const a = sup(1.2, 1.7, 5.1), b = jack(E, -1); link('dc+', [a, off(a, 1.4, -0.6, 1.2), [-21.6, 0.9, 2.6], [-17.5, 0.5, 0.2], [-13.2, 3.6, -2.6], off(b, -0.6, 1.5), b], 'wire', viaDc, RED); }
+  { const a = sup(-1.2, 1.7, 5.1), b = jack(E, 1); link('dc-', [b, off(b, -0.8, 1.9, 0.2), [-13, 4.2, -1.8], [-17.6, 0.5, 1.3], [-21.6, 0.9, 3.8], off(a, 1.4, -0.7, 1.4), a], 'wire', viaDc, BLACK); }
+  const cell1 = [-11.35, 1, PANEL_C.z + 1.2], cell2 = [-11.35, 1, PANEL_C.z - 1.2];
+  { const b = jack(E, -1); link('sun+', [cell1, off(cell1, 1.2, 0.2), [-9.8, 3.4, -6.6], off(b, -0.3, 1.4, -0.6), b], 'wire', viaSun, RED); }
+  { const b = jack(E, 1); link('sun-', [b, off(b, 0.5, 1.4, -0.7), [-7.4, 3.4, -7.8], off(cell2, 1.6, 0.2), cell2], 'wire', viaSun, BLACK); }
+  { const a = box2(2.2, 1.9, 2.4), b = box2(3.6, 1.9, 2.4);
+    link('sun box+', [cell1, off(cell1, 0.7, -0.4, 1.2), [-11.6, 0.2, -1.2], [-16, 0.2, 1.4], [-16.6, 0.2, 9], [-16.4, 0.25, 14.6], [-16, -1.6, 16.6], [-10.6, -2.6, 18.6], [-9.4, -1.6, 24], off(a, 0.9, 1.2, 0.8), a], 'wire', toBox2, RED);
+    link('sun box-', [b, off(b, 1.2, 0.9, 0.5), [-8.6, -1.6, 24], [-9.8, -2.6, 18], [-15.2, -1.6, 16.6], [-15.6, 0.25, 14.6], [-15.8, 0.2, 9], [-15.2, 0.2, 2.1], [-10.9, 0.2, -0.9], off(cell2, 0.8, -0.4, 2.4), cell2], 'wire', toBox2, BLACK); }
+  { const a = jack(FC, -1), b = jack(FC, 1), p = box5(2.2, 1.9, 2.4), q = box5(3.6, 1.9, 2.4);
+    link('box5+', [a, off(a, 0.2, 1.5, 0.7), [-3.4, 3.6, 14.4], [-0.6, -0.4, 16.6], [3, -2.6, 19], [3.6, -1.4, 24], off(p, 0.9, 1.2, 0.8), p], 'wire', toBox5, RED);
+    link('box5-', [q, off(q, 1.2, 0.9, 0.5), [4.6, -1.4, 24], [4.2, -2.6, 18.6], [0.6, -0.4, 16.2], [-2.2, 3.4, 14], off(b, 0.3, 1.5, 0.6), b], 'wire', toBox5, BLACK);
+    const f1 = on('fan', 2.4, HUB, -0.4), f2 = on('fan', 2.4, HUB, 0.4);
+    link('fan+', [a, off(a, 0.5, 1.5, 0.7), [-1.6, 2.6, 12.4], [1.6, 0.2, 10.6], [8, 0.2, 4.4], [12, 0.2, 0.6], [12.4, 2.2, -1.2], off(f1, 0.6, -0.1), f1], 'wire', toFan, RED);
+    link('fan-', [f2, off(f2, 0.8, -0.1, 0.1), [12.9, 2, -0.2], [12.4, 0.2, 1.6], [8.4, 0.2, 5.3], [2, 0.2, 11.6], [-1.4, 2.4, 13.2], off(b, 0.4, 1.5, 0.6), b], 'wire', toFan, BLACK); }
 
   const live = { explode: 0, spin: 0, supply: 1, loadbox: 0, rig: 0 };
   const toward = (k, on, dt) => { live[k] += ((on ? 1 : 0) - live[k]) * Math.min(1, dt * 7); if (Math.abs(live[k] - (on ? 1 : 0)) < 0.004) live[k] = on ? 1 : 0; };
@@ -441,7 +464,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     const e = live.explode < 0.001 ? 0 : live.explode;
 
     const lit = s.exp === 2 || (s.exp === 1 && s.source === 'solar'), alone = opts.isolate;
-    parts.loadbox.home.x = s.exp === 5 ? 6 : -8;
+    parts.loadbox.home.x = s.exp === 5 ? BOX5 : BOX2;
     toward('supply', !lit && s.exp !== 5 && !alone, dt);
     toward('loadbox', !alone && (s.exp === 2 || (s.exp === 5 && s.fcLoad === 'box')), dt);
     toward('rig', lit && !alone, dt);
@@ -449,7 +472,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     for (const p of Object.values(parts)) p.group.position.copy(p.home).addScaledVector(p.away, lift);
     for (const l of [...ely.layers, ...fc.layers]) l.position.z = l.userData.z * (1 + e * l.userData.spread);
     // Instruments slide in and out as the experiment changes
-    supply.visible = live.supply > 0.01; supply.scale.setScalar(Math.max(0.01, live.supply)); supply.position.z -= (1 - live.supply) * 9;
+    supply.visible = live.supply > 0.01; supply.scale.setScalar(Math.max(0.01, live.supply)); supply.position.x -= (1 - live.supply) * 9;
     loadbox.visible = live.loadbox > 0.01; loadbox.scale.setScalar(Math.max(0.01, live.loadbox)); loadbox.position.z += (1 - live.loadbox) * 9;
     rig.visible = live.rig > 0.01;
     baseShade.material.opacity = 1 - 0.35 * lift;
@@ -482,7 +505,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
         if (next >= 1) b.on = n < want ? 1 : 0; else if (!b.on && n < want) b.on = 1;
         b.p = next % 1;
         const w = b.a + b.p * 4, spread = b.r * Math.min(1, 0.25 + b.p * 1.6);
-        tmp.position.set(-0.8 * (1 - Math.min(1, b.p * 2.2)) + Math.cos(w) * spread, from + (to - from) * b.p, Math.sin(w) * spread);
+        tmp.position.set(-0.4 * (1 - b.p) + Math.cos(w) * spread, from + (to - from) * b.p, -0.9 * (1 - Math.min(1, b.p * 2.2)) + Math.sin(w) * spread);
         tmp.quaternion.identity(); tmp.scale.setScalar(b.on ? b.s * (0.75 + b.p * 0.5) : 0.0001); tmp.scale.y *= 0.86;
         tmp.updateMatrix(); q.bubbles.setMatrixAt(n, tmp.matrix);
       });
@@ -514,7 +537,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
     for (const t of labels) { t.visible = t.parent.visible; t.element.classList.toggle('off', !opts.labels); }
   }
 
-  const FOCUS = { base: [0, -0.6, 0, 34], solar: [-12.7, 3.6, 0, 15], fan: [13.6, 5.4, 0, 15], h2tank: [0, 4.6, 0, 11], o2tank: [0, 4.6, 0, 11], electrolyser: [0, 2.7, 0, 9], fuelcell: [0, 2.7, 0, 9], supply: [0, 4.2, 3, 16], loadbox: [0, 2.6, 0, 13] };
+  const FOCUS = { base: [0, -1, 0, 44], solar: [-15, 3.6, -8.3, 16], fan: [0, 3.2, 0, 10], h2tank: [0, 4.6, 0, 11], o2tank: [0, 4.6, 0, 11], electrolyser: [0, 2.4, 0, 9], fuelcell: [0, 2.4, 0, 9], supply: [0, 4.2, 0, 17], loadbox: [0, 2.6, 0, 13] };
   function focusOf(name, explode) {
     const p = parts[name], [x, y, z, size] = FOCUS[name];
     return { at: p.home.clone().addScaledVector(p.away, explode).add(V(x, y, z)), size: size * (1 + (name === 'electrolyser' || name === 'fuelcell' ? explode : 0)) };
@@ -522,7 +545,7 @@ export function createLab({ mirrorSize = 1024 } = {}) {
   return {
     scene, parts, update, focusOf, targets: Object.values(parts).map((p) => p.group), lampTarget: grab,
     lampPlane: { centre: () => PANEL_C.clone().add(rig.position), n: PANEL_N, side: V(0, 0, 1) },
-    setMirror(on) { mirror.visible = on; },
+    setShadows(on) { key.castShadow = on; },
     // Jump straight to the resting state, for seeking in the tour
     settle(sim, r, opts) { for (let k = 0; k < 50; k++) update(1 / 30, sim, r, opts); },
   };

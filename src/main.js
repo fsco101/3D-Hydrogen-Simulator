@@ -29,27 +29,28 @@ let three = null;
 /* ---------- 3D view ---------- */
 // at: what the camera looks at, dir: where it sits, w/h: how many cm must fit
 const VIEWS = {
-  iso: { label: 'Iso', get: () => (lit() ? { at: [-3.4, 4, 1], dir: [-0.3, 0.42, 1], w: 43, h: 25 } : s.exp === 5 ? { at: [0.6, 2.4, 3], dir: [-0.28, 0.5, 1], w: 35, h: 23 } : { at: [0.7, 3.8, -1.5], dir: [-0.36, 0.42, 1], w: 38, h: 21 }) },
-  top: { label: 'Top', get: () => ({ at: [0, 0, s.exp === 5 || s.exp === 2 ? 3 : -3], dir: [0, 1, 0.02], w: 36, h: 30 }) },
-  tanks: { label: 'Collectors', get: () => ({ at: [0.2, 5.3, 0], dir: [-0.02, 0.17, 1], w: 11.5, h: 12.5 }) },
-  fan: { label: 'Output', get: () => ({ at: [12.6, 5.6, 0], dir: [0.85, 0.3, 1], w: 14, h: 14 }) },
-  base: { label: 'Base', explode: 1, isolate: 'base', get: () => ({ at: [0, 0.7, 0], dir: [-0.45, 0.42, 1], w: 38, h: 18 }) },
-  ribs: { label: 'Ribs', explode: 1, isolate: true, get: () => ({ at: [s.exp === 5 ? 7 : -7, 2.6, 0], dir: [-0.85, 0.42, 0.62], w: 16, h: 10.5 }) },
+  iso: { label: 'Iso', get: () => (s.exp === 2 ? { at: [-3, -0.5, 5.5], dir: [-0.2, 0.72, 1], w: 54, h: 42 } : lit() ? { at: [-3, 1.2, 1], dir: [-0.3, 0.58, 1], w: 53, h: 33 } : s.exp === 5 ? { at: [0, 0.4, 3], dir: [-0.16, 0.66, 1], w: 46, h: 33 } : { at: [-6.5, 0.4, 0], dir: [-0.14, 0.62, 1], w: 66, h: 34 }) },
+  top: { label: 'Top', get: () => ({ at: [lit() || s.exp === 5 ? 0 : -8, 0, s.exp === 5 || s.exp === 2 ? 5 : 0], dir: [0, 1, 0.02], w: lit() || s.exp === 5 ? 46 : 60, h: 42 }) },
+  tanks: { label: 'Collectors', get: () => ({ at: [-7.5, 4, 4.4], dir: [0.16, 0.92, 1], w: 16, h: 13.5 }) },
+  fan: { label: 'Output', get: () => ({ at: [8.6, 3.4, -1.1], dir: [-0.8, 0.42, 0.9], w: 13, h: 10 }) },
+  ribs: { label: 'Ribs', get: () => ({ at: [0, -2, 0], dir: [0, -1, 0.16], w: 47, h: 35 }) },
+  base: { label: 'Base parts', explode: 1, isolate: 'base', get: () => ({ at: [0, 0.8, 0], dir: [-0.34, 0.6, 1], w: 60, h: 37 }) },
+  cell: { label: 'Cell parts', explode: 1, isolate: true, get: () => ({ at: s.exp === 5 ? [-5, 2.2, 10.4] : [-8, 2.2, -3.2], dir: [-0.55, 0.42, 0.9], w: 16, h: 9.5 }) },
   inside: { label: 'Inside the cell' },
-  electrolyser: { get: () => ({ at: [-6.2, 3.5, 0.2], dir: [0.42, 0.42, 1], w: 14, h: 11.5 }) },
-  solar: { get: () => ({ at: [-12, 5, 1.5], dir: [-0.5, 0.36, 1], w: 26, h: 21 }) },
-  loadbox: { get: () => ({ at: [s.exp === 5 ? 4.6 : -8.5, 2.4, s.exp === 5 ? 6 : 6], dir: [s.exp === 5 ? -0.12 : -0.22, 0.62, 1], w: 21, h: 17 }) },
+  electrolyser: { get: () => ({ at: [-7.7, 2.9, -2.4], dir: [0.04, 0.72, 1], w: 18, h: 13.5 }) },
+  solar: { get: () => ({ at: [-16.5, 3.6, -7], dir: [-0.62, 0.5, 1], w: 29, h: 22 }) },
+  loadbox: { get: () => (s.exp === 5 ? { at: [-3, 0.2, 17], dir: [0.06, 0.72, 1], w: 21, h: 19 } : { at: [-14.5, 0.4, 12.5], dir: [0.06, 0.72, 1], w: 26, h: 25 }) },
 };
 
 function start3D() {
-  const canvas = $('view'), stage = $('stage'), small = Math.min(screen.width, screen.height) < 700;
+  const canvas = $('view'), stage = $('stage');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 0.95;
   const env = studioEnvironment(renderer);
-  const lab = createLab({ mirrorSize: small ? 512 : 1024 }), micro = createMicro();
+  const lab = createLab(), micro = createMicro();
   lab.scene.environment = micro.scene.environment = env;
   lab.scene.environmentIntensity = 0.85; micro.scene.environmentIntensity = 0.55;
   // Glossy black parts take their own, dimmer copy of the studio so softboxes don't bleach them
@@ -57,8 +58,8 @@ function start3D() {
   const tagLayer = () => { const r = new CSS2DRenderer(); r.domElement.className = 'tags'; stage.insertBefore(r.domElement, $('veil')); return r; };
   const labTags = tagLayer(), microTags = tagLayer();
 
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 260), controls = new OrbitControls(camera, canvas);
-  Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, minDistance: 6, maxDistance: 130, maxPolarAngle: Math.PI * 0.497 });
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 320), controls = new OrbitControls(camera, canvas);
+  Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, minDistance: 6, maxDistance: 170 });
   const microCam = new THREE.PerspectiveCamera(34, 1, 0.5, 160), microCtl = new OrbitControls(microCam, canvas);
   Object.assign(microCtl, { enableDamping: true, dampingFactor: 0.09, minDistance: 10, maxDistance: 70, enabled: false });
 
@@ -72,7 +73,7 @@ function start3D() {
   };
   const pose = (name) => {
     const v = VIEWS[name].get(), grow = VIEWS[name].explode ? 0 : ui.explode;
-    v.at[1] += grow * 3.4; // the kit rises as it comes apart
+    v.at[1] += grow * 5.2; // the kit rises as it comes apart
     return frame(camera, new THREE.Vector3(...v.at), new THREE.Vector3(...v.dir), v.w * (1 + grow * 0.35), v.h * (1 + grow * 0.35));
   };
   function placeMicro() {
@@ -89,13 +90,13 @@ function start3D() {
     stage.classList.toggle('inside', on);
     if (on) placeMicro();
   }
-  const isolate = () => { for (const [k, p] of Object.entries(lab.parts)) if (!['base', 'frame', 'feet', 'screws', 'supply', 'loadbox'].includes(k)) p.group.visible = !ui.isolate || ui.isolate === k; };
+  const isolate = () => { for (const [k, p] of Object.entries(lab.parts)) if (k !== 'supply' && k !== 'loadbox' && p.group.userData.part !== 'base') p.group.visible = !ui.isolate || ui.isolate === k; };
   function go(name) {
     clearTimeout(timer);
     const veil = $('veil'), wait = (t, f) => { timer = setTimeout(f, calm ? 0 : t); };
     if (name === 'inside') {
       if (inside) { veil.classList.remove('on'); return placeMicro(); }
-      const at = new THREE.Vector3(s.exp === 5 ? 7 : -7, 2.65, 0);
+      const at = s.exp === 5 ? new THREE.Vector3(-5, 2.1, 10.4) : new THREE.Vector3(-8, 2.1, -3.2);
       glide({ at, pos: at.clone().add(new THREE.Vector3(1.2, 2.2, 6)) }, 0.8);
       wait(520, () => { veil.classList.add('on'); wait(300, () => { setInside(true); veil.classList.remove('on'); }); });
     } else if (inside) {
@@ -106,7 +107,7 @@ function start3D() {
   function focus(name) {
     isolate();
     const f = lab.focusOf(name, ui.explode), dir = camera.position.clone().sub(controls.target);
-    dir.y = Math.max(dir.y, dir.length() * 0.25);
+    if (name !== 'base') dir.y = Math.max(dir.y, dir.length() * 0.25);
     glide(frame(camera, f.at, dir, f.size, f.size));
   }
 
@@ -148,7 +149,7 @@ function start3D() {
       plane.setFromNormalAndCoplanarPoint(new THREE.Vector3().crossVectors(n, side), c);
       if (ray.ray.intersectPlane(plane, hit)) {
         hit.sub(c);
-        s.angle = Math.round(Math.max(-70, Math.min(70, (Math.atan2(hit.dot(side), hit.dot(n)) * 180) / Math.PI)));
+        s.angle = Math.round(Math.max(-50, Math.min(50, (Math.atan2(hit.dot(side), hit.dot(n)) * 180) / Math.PI)));
         syncInputs(); readout();
       }
     } else if (!down && e.pointerType === 'mouse') canvas.classList.toggle('hot', onLamp() || !!partUnder());
@@ -183,7 +184,7 @@ function start3D() {
     if (dt <= 0 || document.hidden) return;
     frames++; if (dt > 0.042) slow++;
     if (frames < 90) return;
-    if (slow > 55 && quality) { quality--; if (quality === 1) { renderer.setPixelRatio(1); resize(); } else lab.setMirror(false); }
+    if (slow > 55 && quality) { quality--; if (quality === 1) { renderer.setPixelRatio(1); resize(); } else lab.setShadows(false); }
     frames = slow = 0;
   }
 
@@ -222,7 +223,7 @@ function start3D() {
         if (tween.k === 1) tween = null;
       }
       controls.update();
-      lab.update(dt, sim, r, ui);
+      lab.update(dt, sim, r, camera.position.y < -1 ? { ...ui, labels: false } : ui); // labels would float over the underside
       renderer.render(lab.scene, camera); labTags.render(lab.scene, camera);
     },
   };

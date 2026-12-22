@@ -6,7 +6,7 @@ test('every second of the tour has a valid camera', () => {
   for (let t = 0; t < DURATION; t += 0.05) {
     const p = cameraAt(t);
     assert.ok([...p.at, p.az, p.el, p.w, p.h].every(Number.isFinite), `at ${t}`);
-    assert.ok(p.w > 2 && p.w < 90 && p.el > 0 && p.el < 80, `at ${t}`);
+    assert.ok(p.w > 2 && p.w < 110 && p.el > -60 && p.el < 80, `at ${t}`);
   }
 });
 test('the camera never jumps between stops, except across a fade', () => {

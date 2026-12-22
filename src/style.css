@@ -31,7 +31,7 @@ h1{font-weight:600;font-size:18px;line-height:1.2;align-self:center;white-space:
 output{min-width:68px;text-align:right}
 
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 392px}
-#stage{position:relative;overflow:hidden;background:radial-gradient(90% 75% at 50% 42%,#eff0ee 0,#d9dbd9 48%,#b4b8b7 100%)}
+#stage{position:relative;overflow:hidden;background:radial-gradient(95% 80% at 50% 40%,#dde2e8 0,#c8cfd7 55%,#a7b0ba 100%)}
 #stage.inside{background:radial-gradient(90% 80% at 50% 45%,#4a545b 0,#2b3338 55%,#1a2024 100%)}
 #view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 #view.hot{cursor:pointer}#view.drag{cursor:grabbing}
