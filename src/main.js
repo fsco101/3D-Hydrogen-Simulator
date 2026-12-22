@@ -34,7 +34,7 @@ const VIEWS = {
   tanks: { label: 'Collectors', get: () => ({ at: [-7.5, 4, 4.4], dir: [0.16, 0.92, 1], w: 16, h: 13.5 }) },
   fan: { label: 'Output', get: () => ({ at: [8.6, 3.4, -1.1], dir: [-0.8, 0.42, 0.9], w: 13, h: 10 }) },
   ribs: { label: 'Ribs', get: () => ({ at: [0, -2, 0], dir: [0, -1, 0.16], w: 47, h: 35 }) },
-  base: { label: 'Base parts', explode: 1, isolate: 'base', get: () => ({ at: [0, 0.8, 0], dir: [-0.34, 0.6, 1], w: 60, h: 37 }) },
+  base: { label: 'Base parts', explode: 1, isolate: 'base', get: () => ({ at: [0, 0, 0], dir: [-0.2, 0.95, 1], w: 60, h: 46 }) },
   cell: { label: 'Cell parts', explode: 1, isolate: true, get: () => ({ at: s.exp === 5 ? [-5, 2.2, 10.4] : [-8, 2.2, -3.2], dir: [-0.55, 0.42, 0.9], w: 16, h: 9.5 }) },
   inside: { label: 'Inside the cell' },
   electrolyser: { get: () => ({ at: [-7.7, 2.9, -2.4], dir: [0.04, 0.72, 1], w: 18, h: 13.5 }) },
@@ -73,8 +73,8 @@ function start3D() {
   };
   const pose = (name) => {
     const v = VIEWS[name].get(), grow = VIEWS[name].explode ? 0 : ui.explode;
-    v.at[1] += grow * 5.2; // the kit rises as it comes apart
-    return frame(camera, new THREE.Vector3(...v.at), new THREE.Vector3(...v.dir), v.w * (1 + grow * 0.35), v.h * (1 + grow * 0.35));
+    v.at[1] += grow * 1.6; // the kit rises as it comes apart
+    return frame(camera, new THREE.Vector3(...v.at), new THREE.Vector3(...v.dir), v.w * (1 + grow * 0.24), v.h * (1 + grow * 0.24));
   };
   function placeMicro() {
     const p = frame(microCam, new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.2, 0.12, 1), 16, 14);

@@ -9,7 +9,10 @@ import { metal, plastic, glass, canvasTexture, decal, roundedRect, slab, drawDig
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const BENCH = -3.2; // top of the platform is y = 0; it stands 3.2 cm above the bench
-const LIFT = 7; // how far the kit rises above its base when exploded
+// Exploded positions, measured from two screenshots of the original at full explode:
+// tiles slide out with everything fixed to them, equipment lifts, clips drop.
+const HOVER = 1.4; // raises the whole set a little so the clips clear the bench
+const SLIDE = [5.5, 4.7], LIFT = HOVER + 2.1, DROP = HOVER - 2.2;
 const TANK_IN = 3.2, MM = 1 / (TANK_IN * TANK_IN); // cm of height per mL
 const GAS_TOP = 3.5, UPPER_FLOOR = 3.85, TANK_H = 9.4;
 const TILT = (50 * Math.PI) / 180; // solar module leans back 50 degrees
@@ -17,7 +20,7 @@ const PANEL_N = V(-Math.sin(TILT), Math.cos(TILT), 0);
 const PANEL_C = V(-15.3, 3.45, -8.3);
 const LAMP_R = 11.5, RAIL_R = 13;
 // Where the parts stand on the platform, measured from the original simulator
-const SPOT = { ely: [-8, -3.2], fc: [-5.05, 10.45], h2: [-3.9, 3.05], o2: [-11.6, 5.55], fan: [8.7, -1.2] };
+const SPOT = { ely: [-8, -3.2], fc: [-5.05, 10.45], h2: [-3.9, 3.05], o2: [-11.6, 5.55], fan: [8.75, -0.4] };
 const POCKET = [5.3, 4.6, 0.25]; // width, depth, recess
 const CELL = 0.88; // the cells are scaled to fit their pockets
 
@@ -79,11 +82,11 @@ export function createLab() {
   const shell = new THREE.MeshPhysicalMaterial({ color: 0xc9ced5, roughness: 0.46, clearcoat: 0.3, clearcoatRoughness: 0.3, envMapIntensity: 0.62 });
   const shade = plastic(0xb4bcc5, 0.6), gapMat = plastic(0x4b545e, 0.8), clipMat = plastic(0x23282e, 0.45), cream = plastic(0xe9ead0, 0.5), alu = metal(0xc9ced2, 0.3);
   const layer = (name, x, y, z) => { const g = part(name, V(0, 0, 0), V(x, y, z)); g.userData.part = 'base'; return g; };
-  const TW = 20, TD = 15, WALL = 2, T = 0.45, RISE = 4.4;
+  const TW = 20, TD = 15, WALL = 2, T = 0.45;
   const rectPath = (x, z, w, d) => new THREE.Path([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.Vector2(x + (a * w) / 2, -z + (b * d) / 2)));
   const pockets = [SPOT.ely, SPOT.fc, SPOT.h2, SPOT.o2], baseParts = [];
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const g = layer(`tile${sx}${sz}`, sx * 3.4, RISE, sz * 2.8), cx = (sx * TW) / 2, cz = (sz * TD) / 2, w = TW - 0.13, d = TD - 0.13;
+    const g = layer(`tile${sx}${sz}`, sx * SLIDE[0], HOVER, sz * SLIDE[1]), cx = (sx * TW) / 2, cz = (sz * TD) / 2, w = TW - 0.13, d = TD - 0.13;
     baseParts.push(g);
     const top = roundedRect(w, d, 0.12), at = new THREE.Shape(top.getPoints(6).map((q) => new THREE.Vector2(q.x + cx, q.y - cz)));
     const mine = pockets.filter(([x, z]) => Math.sign(x) === sx && Math.sign(z) === sz);
@@ -103,18 +106,22 @@ export function createLab() {
     }
     if (sx < 0) add(g, new THREE.BoxGeometry(w - 2 * T, 1.45, 0.32), shade, cx, -1.03, cz);
     else for (const e of [-1, 1]) add(g, new THREE.BoxGeometry(18.3, 1.45, 0.3), shade, 10.4, -1.03, cz + e * 0.72); // pair of ribs carrying the rail
+    // Alignment tabs on the inner edges: front-left and back-right carry the side pair,
+    // back-left and front-right the middle ones
+    if (sx !== sz) add(g, box(0.62, 0.55, 1.4, 0.06, 2), shell, -sx * 0.12, -1.3, sz * 7.5);
+    else for (const x of [5, 15]) add(g, box(1.4, 0.55, 0.62, 0.06, 2), shell, sx * x, -1.3, -sz * 0.12);
     // Cream side pad, one per tile
-    const pad = layer(`pad${sx}${sz}`, sx * 3.4 + (sx === sz ? sx * 2.2 : 0), RISE, sz * 2.8 + (sx === sz ? 0 : sz * 2.2)); baseParts.push(pad);
+    const pad = layer(`pad${sx}${sz}`, sx * SLIDE[0], HOVER, sz * SLIDE[1]); baseParts.push(pad);
     if (sx === sz) add(pad, box(0.55, 1, 4.45, 0.08), cream, sx * 20.25, -1.02, sx > 0 ? 6.2 : -7.5);
     else add(pad, box(4.45, 1, 0.55, 0.08), cream, sx < 0 ? -6.4 : 8.7, -1.02, sz * 15.25);
     // Feet at the two outer corners
-    const foot = layer(`foot${sx}${sz}`, sx * 3.4, 0, sz * 2.8); baseParts.push(foot);
+    const foot = layer(`foot${sx}${sz}`, sx * SLIDE[0], HOVER, sz * SLIDE[1]); baseParts.push(foot);
     for (const x of [0.62, 19.35]) {
       add(foot, box(1.16, 1.5, 1.42, 0.06, 2), shell, sx * x, -2.3, sz * 14.24);
       add(foot, box(1.08, 0.18, 1.34, 0.04, 2), rubber, sx * x, BENCH + 0.09, sz * 14.24);
     }
     if (sx > 0) { // aluminium rail with its two screws
-      const rail = layer(`rail${sz}`, 3.4, RISE + 2, sz * 2.8), pins = layer(`pins${sz}`, 3.4, RISE + 3.4, sz * 2.8); baseParts.push(rail, pins);
+      const rail = layer(`rail${sz}`, SLIDE[0], HOVER, sz * SLIDE[1]), pins = layer(`pins${sz}`, SLIDE[0], HOVER, sz * SLIDE[1]); baseParts.push(rail, pins);
       add(rail, new THREE.BoxGeometry(13.8, 0.1, 0.72), alu, 10.35, -0.42, cz);
       for (const e of [-1, 1]) add(rail, new THREE.BoxGeometry(13.8, 0.34, 0.09), alu, 10.35, -0.25, cz + e * 0.32);
       for (const x of [2.8, 17.9]) {
@@ -124,7 +131,7 @@ export function createLab() {
     }
   }
   // Clips that lock neighbouring tiles together, two halves across each joint
-  const clips = layer('clips', 0, RISE - 2.4, 0); baseParts.push(clips);
+  const clips = layer('clips', 0, DROP, 0); baseParts.push(clips);
   const clip = (x, z, turned) => {
     const g = new THREE.Group(); g.position.set(x, 0, z); if (turned) g.rotation.y = Math.PI / 2; clips.add(g);
     for (const e of [-1, 1]) {
@@ -136,13 +143,13 @@ export function createLab() {
   };
   for (const z of [11.25, 3.75, -3.75, -11.25]) clip(0, z, false);
   for (const x of [-10, 10]) clip(x, 0, true);
-  add(clips, new THREE.BoxGeometry(39.6, 0.05, 0.12), gapMat, 0, -0.3, 0); add(clips, new THREE.BoxGeometry(0.12, 0.05, 29.6), gapMat, 0, -0.3, 0); // dark joints
+  const joints = [[39.6, 0.12], [0.12, 29.6]].map(([w, d]) => add(clips, new THREE.BoxGeometry(w, 0.05, d), gapMat, 0, -0.3, 0)); // dark lines between closed tiles
   // Invisible anchor that carries the label
-  const base = part('base', V(0, 0, 0), V(0, RISE, 0), 'Base', [14, -0.4, 16.4]);
+  const base = part('base', V(0, 0, 0), V(SLIDE[0], HOVER, SLIDE[1]), 'Base', [14, -0.4, 16.4]);
   const baseShade = contact(48, 38, 0, 0, BENCH); scene.add(baseShade);
 
   /* ---- solar module ---- */
-  const solar = part('solar', V(0, 0, 0), V(-4, LIFT + 1, -2), 'Solar module', [-18.5, 7.6, -8.3]);
+  const solar = part('solar', V(0, 0, 0), V(0, LIFT, 0), 'Solar module', [-18.5, 7.6, -8.3]);
   const panel = new THREE.Group();
   panel.position.copy(PANEL_C);
   panel.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), V(Math.cos(TILT), Math.sin(TILT), 0), PANEL_N)); // x across, y up the slope, z out
@@ -278,7 +285,7 @@ export function createLab() {
   const topGeo = new THREE.ShapeGeometry(roundedRect(TANK_IN, TANK_IN, 0.18), 8).rotateX(-Math.PI / 2);
   const TANK_PORTS = [[-0.6, 1.25, -1], [0.6, 0.7, -1], [1.1, 3.1, 1]]; // gas in, water back, gas out
   function tank(name, [x, z], title, gasName, color) {
-    const g = part(name, V(x, -0.22, z), V(0, LIFT + 1.8, 0), title, name === 'h2tank' ? [3.2, 9.4, 0] : [-3.4, 0.3, 4.6]);
+    const g = part(name, V(x, -0.22, z), V(0, LIFT, 0), title, name === 'h2tank' ? [3.2, 9.4, 0] : [-3.4, 0.3, 4.6]);
     add(g, box(4, 0.3, 4, 0.1), glass({ opacity: 0.16, edge: 0.6 }), 0, 0.15, 0, 3);
     const w1 = add(g, wallGeo, glass({ opacity: 0.06, edge: 0.42, shine: 0.3, side: THREE.FrontSide }), 0, 0.3, 0, 7);
     w1.castShadow = true; // clear acrylic still throws a light shadow
@@ -310,11 +317,11 @@ export function createLab() {
 
   /* ---- fan on its small stand ---- */
   const HUB = 4.3;
-  const fan = part('fan', V(SPOT.fan[0], 0, SPOT.fan[1]), V(3.4, LIFT, 0), 'Fan', [0, 8.2, 0]);
-  add(fan, box(3.9, 0.3, 3.2, 0.08), plastic(0xd9dcdc, 0.5), 0, 0.17, 0);
-  add(fan, box(3.98, 0.12, 3.28, 0.05), blackPlastic, 0, 0.06, 0);
-  add(fan, box(0.28, HUB + 0.5, 1.2, 0.08), blackPlastic, 1.75, (HUB + 0.5) / 2 + 0.2, 0);
-  add(fan, box(1.1, 0.28, 1.2, 0.08), blackPlastic, 1.25, 0.42, 0);
+  const fan = part('fan', V(SPOT.fan[0], 0, SPOT.fan[1]), V(0, LIFT, 0), 'Fan', [0, 8.2, 0]);
+  add(fan, box(3.6, 0.3, 3.05, 0.08), plastic(0xd9dcdc, 0.5), 0, 0.17, 0);
+  add(fan, box(3.68, 0.12, 3.13, 0.05), blackPlastic, 0, 0.06, 0);
+  add(fan, box(0.28, HUB + 0.5, 1.2, 0.08), blackPlastic, 1.6, (HUB + 0.5) / 2 + 0.2, 0);
+  add(fan, box(1.1, 0.28, 1.2, 0.08), blackPlastic, 1.1, 0.42, 0);
   const alongX = (r1, r2, h, n) => cyl(r1, r2, h, n).rotateZ(-Math.PI / 2);
   add(fan, alongX(0.86, 0.86, 2.1, 44), plastic(0x23282d, 0.35), 0.55, HUB, 0);
   add(fan, alongX(0.9, 0.9, 0.3, 44), metal(0xb9bec1, 0.3), -0.45, HUB, 0);
@@ -359,7 +366,7 @@ export function createLab() {
   const ventTex = canvasTexture(512, 256, (g) => { g.fillStyle = '#cfd2d2'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#4a4f52'; for (let k = 0; k < 11; k++) { g.beginPath(); g.roundRect(90 + k * 31, 60, 11, 136, 5); g.fill(); } });
   const words = (g, list, w, h, pw, ph, x, y, z, ink = '#e4e7e8') => { const d = decal(pw, ph, canvasTexture(w, h, (c) => { c.fillStyle = ink; c.textAlign = 'center'; for (const [t, a, b, s = 40, q = 500] of list) { c.font = `${q} ${s}px Archivo, sans-serif`; c.fillText(t, a, b); } })); d.position.set(x, y, z); g.add(d); };
 
-  const supply = part('supply', V(-29.5, BENCH, 1.5), V(-3, 0, 0), 'DC supply', [0, 9.4, 0]);
+  const supply = part('supply', V(-29.5, BENCH, 1.5), V(-5.5, 0, 0), 'DC supply', [0, 9.4, 0]);
   supply.rotation.y = 0.72;
   add(supply, box(13, 7.6, 8, 0.25), plastic(0xcfd2d2, 0.55), 0, 4.1, 0);
   const vent = decal(6, 4, ventTex, { transparent: false, roughness: 0.55 }); vent.rotation.y = -Math.PI / 2; vent.position.set(-6.51, 4.2, 0); supply.add(vent);
@@ -402,6 +409,25 @@ export function createLab() {
   /* ---- hoses and leads ---- */
   const links = [];
   const hoseMat = () => glass({ tint: 0xe3e6e5, opacity: 0.3, edge: 0.55, roughness: 0.2, shine: 0.4, side: THREE.FrontSide });
+  // Share of the lift that each point of a hose or lead takes. Leads to an instrument on the
+  // bench stay put at that end, so they stretch between the two instead of coming loose.
+  const share = (name) => ({ 'dc+': (t) => t, 'dc-': (t) => 1 - t, 'sun box+': (t) => 1 - t, 'sun box-': (t) => t, 'box5+': (t) => 1 - t, 'box5-': (t) => t }[name]);
+  const soft = (t) => { const x = Math.min(1, Math.max(0, (t - 0.12) / 0.76)); return x * x * (3 - 2 * x); };
+  function rest(name, mesh) {
+    const f = share(name), w = (t) => (f ? soft(f(t)) : 1), pos = mesh.geometry.attributes.position, ring = pos.count / 111;
+    return { w, fixed: !f, y: Float32Array.from({ length: pos.count }, (_, k) => pos.getY(k)), at: Float32Array.from({ length: pos.count }, (_, k) => w(Math.floor(k / ring) / 110)), mesh, now: 0, end: name.startsWith('dc') ? V(-5.5, 0, 0) : name.includes('box') ? V(0, 0, 3) : V(0, 0, 0), x: Float32Array.from({ length: pos.count }, (_, k) => pos.getX(k)), z: Float32Array.from({ length: pos.count }, (_, k) => pos.getZ(k)) };
+  }
+  // Moves a hose or lead to match the parts at explode amount e
+  function stretch(l, e) {
+    const q = l.follow, up = LIFT * e;
+    if (q.fixed) { l.g.position.y = up; return; }
+    if (Math.abs(q.now - e) < 1e-4) return;
+    q.now = e;
+    const pos = q.mesh.geometry.attributes.position;
+    for (let k = 0; k < pos.count; k++) pos.setXYZ(k, q.x[k] + q.end.x * e * (1 - q.at[k]), q.y[k] + up * q.at[k], q.z[k] + q.end.z * e * (1 - q.at[k]));
+    pos.needsUpdate = true;
+    for (const c of l.g.children) if (c.userData.end !== undefined) { const w = q.w(c.userData.end); c.position.copy(c.userData.at).add(V(q.end.x * e * (1 - w), up * w, q.end.z * e * (1 - w))); }
+  }
   function link(name, pts, kind, on, color) {
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)), false, 'centripetal');
     const g = new THREE.Group(), hose = kind === 'hose';
@@ -416,10 +442,10 @@ export function createLab() {
     if (!hose) for (const t of [0, 1]) { // banana plugs
       const p = curve.getPointAt(t), d = curve.getTangentAt(t), plug = add(g, cyl(0.22, 0.26, 1.1), plastic(color, 0.4, { transparent: true }), 0, 0, 0);
       plug.castShadow = true;
-      plug.position.copy(p).addScaledVector(d, t ? -0.3 : 0.3); plug.quaternion.setFromUnitVectors(V(0, 1, 0), t ? d : d.clone().negate());
+      plug.position.copy(p).addScaledVector(d, t ? -0.3 : 0.3); plug.userData.end = t; plug.userData.at = plug.position.clone(); plug.quaternion.setFromUnitVectors(V(0, 1, 0), t ? d : d.clone().negate());
     }
     scene.add(g);
-    links.push({ name, g, on, hose, dots, n, phase: 0, mats: g.children.filter((c) => c !== dots).map((c) => [c.material, c.material.opacity]), pts: curve.getSpacedPoints(300), tan: Array.from({ length: 301 }, (_, k) => curve.getTangentAt(k / 300)) });
+    links.push({ name, g, on, hose, dots, n, phase: 0, follow: rest(name, m, curve), pts: curve.getSpacedPoints(300), tan: Array.from({ length: 301 }, (_, k) => curve.getTangentAt(k / 300)) });
   }
   const RED = 0xb5231a, BLACK = 0x1a1c1e;
   const cellOn = (s, r) => (r.cell.i > 0.002 ? 0.04 + 0.2 * Math.min(1, r.cell.i / 1.2) : 0), fcOn = (s, r) => (r.fc.i > 0.002 ? 0.05 + 0.2 * Math.min(1, r.fc.i / 1.2) : 0), sunOn = (s, r) => (r.solar.i > 0.002 ? 0.05 + 0.5 * r.solar.i : 0);
@@ -470,12 +496,13 @@ export function createLab() {
     toward('rig', lit && !alone, dt);
     const lift = alone && alone !== 'base' ? 0 : e; // a cell taken apart alone stays on the base
     for (const p of Object.values(parts)) p.group.position.copy(p.home).addScaledVector(p.away, lift);
-    for (const l of [...ely.layers, ...fc.layers]) l.position.z = l.userData.z * (1 + e * l.userData.spread);
+    for (const l of [...ely.layers, ...fc.layers]) l.position.z = l.userData.z * (1 + (alone && alone !== 'base' ? e : 0) * l.userData.spread); // cells open only in their own view
     // Instruments slide in and out as the experiment changes
     supply.visible = live.supply > 0.01; supply.scale.setScalar(Math.max(0.01, live.supply)); supply.position.x -= (1 - live.supply) * 9;
     loadbox.visible = live.loadbox > 0.01; loadbox.scale.setScalar(Math.max(0.01, live.loadbox)); loadbox.position.z += (1 - live.loadbox) * 9;
     rig.visible = live.rig > 0.01;
-    baseShade.material.opacity = 1 - 0.35 * lift;
+    for (const j of joints) j.visible = lift < 0.02;
+    baseShade.material.opacity = 1 - 0.8 * lift;
 
     // Lamp
     const a = (s.angle * Math.PI) / 180, away = parts.solar.away;
@@ -517,19 +544,19 @@ export function createLab() {
     if (s.running) rotor.rotation.x += dt * 24 * live.spin;
     bladeMat.opacity = 0.93 - 0.55 * live.spin; blur.material.opacity = 0.75 * live.spin;
 
-    // Hoses and leads fade as the kit comes apart
-    const fade = alone ? 0 : 1 - Math.min(1, e * 9);
+    // Hoses and leads stay connected as the kit comes apart
+    const fade = alone ? 0 : 1;
     for (const l of links) {
       const flow = l.on(s, r);
       l.g.visible = flow !== hide && fade > 0.02 && (l.name.startsWith('dc') ? live.supply > 0.97 : l.name.includes('box') ? live.loadbox > 0.97 : true);
       if (!l.g.visible) continue;
-      for (const [m, o] of l.mats) m.opacity = o * fade;
+      stretch(l, lift);
       l.phase = (l.phase + moving * flow) % 1;
       l.dots.visible = flow > 0 && fade > 0.9 && (l.hose || opts.flow);
       if (!l.dots.visible) continue;
       for (let k = 0; k < l.n; k++) {
         const at = Math.floor(((k / l.n + l.phase) % 1) * 300);
-        tmp.position.copy(l.pts[at]); tmp.quaternion.setFromUnitVectors(X, l.tan[at]); tmp.scale.setScalar(1);
+        tmp.position.copy(l.pts[at]); if (!l.follow.fixed) { const w = l.follow.w(at / 300); tmp.position.addScaledVector(l.follow.end, lift * (1 - w)); tmp.position.y += LIFT * lift * w; } tmp.quaternion.setFromUnitVectors(X, l.tan[at]); tmp.scale.setScalar(1);
         tmp.updateMatrix(); l.dots.setMatrixAt(k, tmp.matrix);
       }
       l.dots.instanceMatrix.needsUpdate = true;

@@ -14,9 +14,9 @@ const DEG = Math.PI / 180;
 export const CHAPTERS = [
   { id: 'kit', d: 6, title: 'Meet the kit', text: 'It turns light or electricity into hydrogen, stores the gas, then turns it back into power.',
     exp: 1, cam: { at: [-6.5, 0.8, 0], az: -14, el: 28, w: 64, h: 36, turn: 2.2 }, live: (t, s) => { s.dcVolts = 1.85; s.h2 = 4; s.o2 = 2; } },
-  { id: 'base', d: 12, title: 'Base', text: 'Four ribbed tiles clip together from below. Pockets hold each part, and rails run across the right side.',
-    exp: 1, control: 'explode', isolate: (t) => (t > 0.7 && t < 11.3 ? 'base' : null), cam: { at: [0, 0.2, 0], az: -24, el: 27, w: 52, h: 30, turn: 1.5 },
-    to: { from: 4.6, until: 7, at: [0, 0.4, 0], az: -34, el: -38, w: 50, h: 31 },
+  { id: 'base', d: 12, title: 'Base', text: 'Four ribbed tiles, locked together by clips underneath. Pockets hold the parts, and rails run across the right side.',
+    exp: 1, control: 'explode', cam: { at: [-1, 0, 0], az: -14, el: 46, w: 62, h: 42, turn: 1.5 },
+    to: { from: 4.8, until: 7.2, at: [0, 0, 0], az: -30, el: -46, w: 60, h: 41 },
     live: (t, s, ui) => { s.dcVolts = 0; s.h2 = 4; s.o2 = 2; ui.explode = ramp(t, 1.4, 3.4) - ramp(t, 9.4, 11); } },
   { id: 'supply', d: 7, title: 'DC supply', text: 'Set the voltage here. Almost no current flows until about 1.55 V, then it climbs quickly.',
     exp: 1, control: 'volts', cam: { at: [-27, 1.4, 4], az: 36, el: 20, w: 23, h: 14 }, to: { from: 1.6, until: 4.6, at: [-27, 1.7, 4.4], az: 40, el: 14, w: 14.5, h: 8.8 },

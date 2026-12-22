@@ -73,7 +73,7 @@ These are models, not measurements. Replace the constants in `src/sim.js` if you
 - **Gas loss:** 0.05 A of current is assumed to be lost, mainly to gas leaking through the membrane. It is fitted to the original's 6.14 mL/min at the same point.
 - **Solar curve:** fitted to the published ratings of 2 V, 350 mA and 500 mW.
 - **Fuel cell curve:** fitted to the manual's rating of about 0.6 W at 1.5 A. The 0.93 V open-circuit voltage and 97 mV/decade slope are close to published tests of this kit. It is assumed to turn 95% of the hydrogen into current.
-- **Base:** measured from screenshots of the original simulator, taking the platform as 40 × 30 cm. How its layers separate is a design choice.
+- **Base:** measured from screenshots of the original simulator, taking the platform as 40 × 30 cm. The exploded positions are measured from two more screenshots: tiles move 5.5 cm sideways and 4.7 cm front to back, equipment lifts 2.1 cm, and clips drop 2.2 cm.
 - **Efficiencies:** based on hydrogen's higher heating value, equivalent to 1.481 V.
 
 ## Licenses
