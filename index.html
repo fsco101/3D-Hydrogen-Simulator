@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>HTK-J101 hydrogen lab</title>
+<title>3D Hydrogen Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Interactive 3D solar-hydrogen lab: split water, watch the gases form 2:1, and look inside the cell.">
-<meta name="theme-color" content="#143a32">
+<meta name="description" content="A realistic 3D solar-hydrogen lab with five experiments: gas ratio, solar module, electrolyser, efficiency and fuel cell.">
+<meta name="theme-color" content="#ffffff">
 </head>
 <body>
 <header>
-  <h1>HTK-J101</h1>
-  <p>Exp 1: production rate and gas ratio</p>
+  <h1>3D Hydrogen Simulator</h1>
+  <nav id="tabs" aria-label="Experiments"></nav>
   <div class="time">
     <output id="clock">0.0 s</output>
     <button id="play" type="button">Pause</button>
@@ -24,42 +24,57 @@
     <canvas id="view"></canvas>
     <div id="veil"></div>
     <p id="alert" role="status" hidden></p>
-    <div id="no3d" hidden><h2>3D view unavailable</h2><p>This browser could not start 3D graphics. The controls, readings and plot still work.</p></div>
+    <div id="no3d" hidden><h2>3D view unavailable</h2><p>This browser could not start 3D graphics. The controls, readings and plots still work.</p></div>
     <div class="tools">
       <div class="seg views" id="views" role="group" aria-label="Camera view"></div>
-      <div class="row">
-        <label class="explode" for="explode">Explode <input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <div class="seg opts">
+        <label for="explode">Explode</label><input id="explode" type="range" min="0" max="1" step="0.01" value="0">
         <button id="labels" type="button" aria-pressed="true">Labels</button>
-        <span class="keys">Move with W A S D, Q and E</span>
+        <button id="flow" type="button" aria-pressed="true">Current</button>
       </div>
     </div>
   </section>
 
   <aside>
-    <section id="card" class="card" aria-live="polite">
-      <div class="dots" id="dots" aria-hidden="true"></div>
+    <section id="card" aria-live="polite">
       <h2 id="cardTitle"></h2>
       <p id="cardText"></p>
-      <div class="row"><button id="back" type="button">Back</button><button id="next" type="button" class="go">Next</button></div>
+      <div class="row"><button id="back" type="button">Back</button><button id="next" type="button" class="go">Next</button><div id="dots" aria-hidden="true"></div></div>
     </section>
 
-    <section>
-      <div class="seg wide" id="source" role="group" aria-label="Power source">
+    <section class="controls">
+      <div class="seg wide" id="source" data-exp="1" role="group" aria-label="Power source">
         <button type="button" data-v="dc">DC supply</button><button type="button" data-v="solar">Solar module</button>
       </div>
+      <div class="seg wide" id="fcLoad" data-exp="5" role="group" aria-label="What the fuel cell powers">
+        <button type="button" data-v="box">Load box</button><button type="button" data-v="fan">Fan</button>
+      </div>
       <div id="dcBox">
-        <label for="volts"><span>Voltage</span><b id="voltsOut"></b></label>
+        <label for="volts"><span>Supply voltage</span><b id="voltsOut"></b></label>
         <input id="volts" type="range" min="0" max="2.3" step="0.01" value="1.85">
         <div class="ends"><span>0 V</span><span class="limit">Limit 2.0 V</span><span>2.3 V</span></div>
       </div>
-      <div id="solarBox" hidden>
+      <div id="solarBox">
         <label for="bright"><span>Lamp brightness</span><b id="brightOut"></b></label>
         <input id="bright" type="range" min="0" max="1" step="0.01" value="1">
         <label for="angle"><span>Lamp angle</span><b id="angleOut"></b></label>
-        <input id="angle" type="range" min="-80" max="80" step="1" value="0">
-        <p class="hint">You can also drag the lamp in the 3D view.</p>
+        <input id="angle" type="range" min="-70" max="70" step="1" value="0">
       </div>
-      <label class="switch" for="fan"><input id="fan" type="checkbox"><span></span>Run the fan from the fuel cell</label>
+      <div id="loadBox">
+        <label for="load"><span>Load resistance</span><b id="loadOut"></b></label>
+        <input id="load" type="range" min="0" max="1" step="0.005" value="1">
+      </div>
+      <div id="timeBox" data-exp="4">
+        <span class="lab">Run time</span>
+        <div class="seg wide" id="duration" role="group" aria-label="Run time"><button type="button" data-v="60">1 min</button><button type="button" data-v="120">2 min</button><button type="button" data-v="180">3 min</button></div>
+      </div>
+      <label class="switch" for="fan" data-exp="1"><input id="fan" type="checkbox"><span></span>Run the fan from the fuel cell</label>
+      <div class="row acts">
+        <button id="run" type="button" class="go" data-exp="4">Start run</button>
+        <button id="sweep" type="button" class="go" data-exp="2 3 5">Measure curve</button>
+        <button id="point" type="button" data-exp="2 3 5">Add point</button>
+        <button id="clear" type="button" data-exp="2 3 4 5">Clear</button>
+      </div>
     </section>
 
     <section class="nums" aria-label="Readings">
@@ -68,25 +83,21 @@
       <div><span>Power</span><b id="rP"></b></div>
     </section>
 
-    <section class="gases">
+    <section class="gases" data-exp="1 4 5">
       <div class="gas h2"><span>Hydrogen, H₂</span><b id="gH"></b><i><u id="bH"></u></i></div>
       <div class="gas o2"><span>Oxygen, O₂</span><b id="gO"></b><i><u id="bO"></u></i></div>
     </section>
 
     <section>
-      <div class="head"><h2>Plot</h2><div class="seg" id="plotKind" role="group" aria-label="Plot"><button type="button" data-v="gas">Gas</button><button type="button" data-v="power">Power</button></div></div>
-      <canvas id="plot" role="img" aria-label="Readings over time"></canvas>
+      <div class="head"><h2 id="plotTitle"></h2><div class="seg" id="plotKind" role="group" aria-label="Plot"></div></div>
+      <canvas id="plot" role="img" aria-label="Plot of the readings"></canvas>
     </section>
 
     <section>
-      <h2>Calculated</h2>
-      <dl>
-        <dt>Hydrogen rate</dt><dd id="cRate"></dd>
-        <dt>Gas ratio, H₂ to O₂</dt><dd id="cRatio"></dd>
-        <dt>Charge passed</dt><dd id="cQ"></dd>
-        <dt>H₂ from Faraday’s law</dt><dd id="cTh"></dd>
-        <dt>H₂ produced</dt><dd id="cCo"></dd>
-      </dl>
+      <h2>Results</h2>
+      <dl id="results"></dl>
+      <p class="hint" id="meaning"></p>
+      <div class="scroll" id="tableBox"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
     </section>
 
     <details>

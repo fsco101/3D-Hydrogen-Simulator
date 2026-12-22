@@ -1,18 +1,29 @@
 # 3D Hydrogen Simulator
 
-An interactive 3D version of a tabletop solar-hydrogen kit, built with three.js. It recreates and extends the [HTK-J101 Simulator](https://htk-j101.netlify.app/).
+A realistic, interactive 3D solar-hydrogen lab built with three.js. It recreates and extends the [HTK-J101 Simulator](https://htk-j101.netlify.app/), modeled on the H-TEC Junior Basic J101 teaching kit.
 
-Version 0.1 covers **Exp 1: production rate and gas ratio**.
+## Experiments
 
-## What you can do
+| | Experiment | What you find |
+| --- | --- | --- |
+| 1 | Gas ratio | Hydrogen rate and the 2:1 ratio of hydrogen to oxygen |
+| 2 | Solar module | Current-voltage curve, maximum power point and fill factor |
+| 3 | Electrolyser | Current-voltage curve, decomposition voltage and overvoltage |
+| 4 | Efficiency | Faraday and energy efficiency of timed runs |
+| 5 | Fuel cell | Voltage-current curve, maximum power and efficiency |
 
-- Power the electrolyser from a DC supply (0 to 2.3 V) or from a lamp you drag around the solar module.
-- Watch bubbles, water levels, current and the fan respond to the calculated values.
-- Open **Inside the cell** to see water split and protons cross the membrane.
-- Pull the kit apart with **Explode**, and tap a part to learn what it does.
-- Follow a seven-step guide, plot the results and export them as CSV.
+Each experiment has a short guide, live readings, a plot, a results table and CSV export. You can link straight to one with `#exp-1` to `#exp-5`.
 
-If the browser can't start 3D graphics, the controls, readings and plot still work.
+The original site also has a **Case R11** tab. It isn't included, because its contents weren't available when this was written.
+
+## In the 3D view
+
+- Drag to look around, scroll or pinch to zoom, and tap a part to learn about it.
+- Drag the lamp along its rail to change the light on the solar module.
+- **Explode** and **Ribs** take the cell apart. **Inside the cell** shows the molecules.
+- W, A, S, D, Q and E move the camera.
+
+If the browser can't start 3D graphics, the controls, readings and plots still work. On slow devices the view lowers its sharpness, then turns off the base reflection.
 
 ## Run it
 
@@ -23,30 +34,31 @@ npm test         # physics tests
 npm run build    # one self-contained dist/index.html
 ```
 
-To deploy on Netlify, use `npm run build` as the build command and `dist` as the publish directory.
+On Vercel, import the repo and keep the detected Vite settings (`npm run build`, output `dist`). No environment variables are needed.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `src/sim.js` | Physics, with no graphics code |
-| `src/lab.js` | The 3D kit |
+| `src/sim.js` | Physics for all five experiments, with no graphics code |
+| `src/lab.js` | The 3D kit and instruments |
+| `src/studio.js` | Studio lighting, clear acrylic and textures, all generated in code |
 | `src/micro.js` | The view inside the cell |
-| `src/main.js` | Camera, controls and readings |
-| `src/chart.js` | Plot |
+| `src/main.js` | Camera, controls, measurements and results |
+| `src/chart.js` | Plots |
 | `src/content.js` | Guide steps and part descriptions |
-| `src/colors.js` | One color per idea: water, hydrogen, oxygen, current, membrane, output |
 
-## How the numbers work
+## Where the numbers come from
 
-- **Gas volume** uses Faraday's law and the ideal gas law, corrected for water vapour.
-- **Electrolyser curve** is an estimate fitted to one reading from the original simulator: 1.85 V gives 0.832 A and 6.14 mL/min of hydrogen. That implies a 94% Faraday efficiency. Replace it if you have measured data.
-- **Solar curve** is fitted to the kit's published ratings: 2 V open circuit, 350 mA, 500 mW.
-- **Fan** draws 10 mW, and the fuel cell is assumed to supply it at 0.85 V.
-- **Part layout** is modeled from published dimensions, so positions may differ from the real kit.
+These are models, not measurements. Replace the constants in `src/sim.js` if you have real data.
 
-## Still to do
+- **Gas volume:** Faraday's law and the ideal gas law, corrected for water vapour.
+- **Electrolyser curve:** fitted to one reading from the original simulator, 1.85 V giving 0.832 A. The 1.55 V decomposition voltage follows from that fit.
+- **Gas loss:** 0.05 A of current is assumed to be lost, mainly to gas leaking through the membrane. It is fitted to the original's 6.14 mL/min at the same point.
+- **Solar curve:** fitted to the published ratings of 2 V, 350 mA and 500 mW.
+- **Fuel cell curve:** fitted to the manual's rating of about 0.6 W at 1.5 A. The 0.93 V open-circuit voltage and 97 mV/decade slope are close to published tests of this kit. It is assumed to turn 95% of the hydrogen into current.
+- **Efficiencies:** based on hydrogen's higher heating value, equivalent to 1.481 V.
 
-- Exp 2 to 5
-- Case R11
-- Match the 3D layout to the original
+## Licenses
+
+Everything it uses is free and open source: three.js and Vite (MIT), and the Archivo fonts (SIL Open Font License). There are no paid services, API keys or downloaded 3D models.

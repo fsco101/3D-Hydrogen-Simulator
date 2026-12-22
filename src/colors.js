@@ -1,8 +1,7 @@
-// One color per idea, shared by the 3D scene, gauges and plot.
+// Physical colors for the 3D scene.
 export const C = {
-  water: 0x4a9bff, h2: 0x2fd6f2, o2: 0xff6b3d, current: 0xffc233,
-  membrane: 0xa466ff, output: 0x5fe08a, acrylic: 0xe6fff8, base: 0x0c1f1b,
-  metal: 0xc9d3d0, dark: 0x18302b,
+  h2: 0x1f6fd0, o2: 0xd23a2a, current: 0xffb020, ink: 0x15181a,
+  steel: 0xc4c9cc, titanium: 0x8d9498, silicone: 0xd9dcda, brass: 0xc9a24d,
 };
-// Darker versions of the same colors, readable on the white panel.
-export const INK = { h2: '#0a84a0', o2: '#d9481c', power: '#a86a00' };
+// The same meanings on the white panel.
+export const INK = { h2: '#1a62bd', o2: '#c9301f', power: '#a35f00', main: '#15181a', fit: '#6b7378' };

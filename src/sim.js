@@ -3,97 +3,184 @@ export const F = 96485.332; // C/mol
 export const R = 8.314462; // J/(mol K)
 export const CAP = 30; // mL per tank
 export const V_LIMIT = 2.0; // electrolyser rating, V
+export const I_LIMIT = 1.5; // electrolyser rating, A
 export const START = { h2: 2, o2: 1 }; // mL left in the tanks at reset, as in the original simulator
+export const E_REV = 1.229; // V, lowest voltage that can split water at 25 °C
+export const E_TN = 1.481; // V, voltage equivalent of hydrogen's higher heating value (285.8 kJ/mol)
 
-// Electrolyser I-V curve: almost no current below V0, then nearly a straight line.
-// V0 and SLOPE are fitted so that 1.85 V gives 0.832 A, the original's reading.
+function bisect(f, lo, hi) { // f falls from positive to negative
+  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (f(m) > 0) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+
+/* Electrolyser: almost no current below V0, then nearly a straight line.
+   V0 and SLOPE are fitted so that 1.85 V gives 0.832 A, the original's reading. */
 const V0 = 1.55, SLOPE = 0.832 / 0.3, SOFT = 0.03;
-export const FARADAY_EFF = 0.94; // fitted so that 0.832 A gives 6.14 mL/min
+export const cellCurrent = (v) => (v <= 0 ? 0 : SLOPE * SOFT * Math.log1p(Math.exp((v - V0) / SOFT)));
+/* Some current never becomes collected gas, mainly because gas leaks through the membrane.
+   0.05 A is fitted so that 0.832 A gives 6.14 mL/min, the original's reading. */
+export const LOSS_CURRENT = 0.05;
 
-export function cellCurrent(v) {
-  if (v <= 0) return 0;
-  return SLOPE * SOFT * Math.log1p(Math.exp((v - V0) / SOFT));
-}
-
-// Solar module: 2.0 V open circuit, 350 mA, about 500 mW at the maximum power point.
+/* Solar module: 2.0 V open circuit, 350 mA, about 500 mW at the maximum power point. */
 const VOC = 2.0, ISC = 0.35, A = VOC / 11.2, I0 = ISC / Math.expm1(VOC / A);
-export const irradiance = (brightness, angleDeg) =>
-  brightness * Math.max(0, Math.cos((angleDeg * Math.PI) / 180));
+export const irradiance = (brightness, angleDeg) => brightness * Math.max(0, Math.cos((angleDeg * Math.PI) / 180));
 export const solarCurrent = (v, g) => ISC * g - I0 * Math.expm1(v / A);
-
-// Where the solar curve and the electrolyser curve cross.
-export function solarOperatingPoint(g) {
+export const solarVoc = (g) => A * Math.log1p((ISC * g) / I0);
+export function solarOperatingPoint(g) { // solar module feeding the electrolyser
   if (g <= 0) return { v: 0, i: 0 };
-  let lo = 0, hi = 2.2;
-  for (let k = 0; k < 50; k++) {
-    const m = (lo + hi) / 2;
-    if (solarCurrent(m, g) > cellCurrent(m)) lo = m; else hi = m;
-  }
-  return { v: lo, i: cellCurrent(lo) };
+  const v = bisect((x) => solarCurrent(x, g) - cellCurrent(x), 0, 2.2);
+  return { v, i: cellCurrent(v) };
+}
+export function solarOnLoad(g, ohm) {
+  if (g <= 0) return { v: 0, i: 0 };
+  if (!Number.isFinite(ohm)) return { v: solarVoc(g), i: 0 };
+  const v = bisect((x) => solarCurrent(x, g) - x / ohm, 0, 2.2);
+  return { v, i: v / ohm };
 }
 
-// Water vapour pressure in kPa (Buck equation).
-export const vapourPressure = (t) =>
-  0.61121 * Math.exp((18.678 - t / 234.5) * (t / (257.14 + t)));
+/* Fuel cell: 0.93 V open circuit, 97 mV/decade activation loss, then a straight ohmic loss.
+   The resistance is fitted to the manual's rating of about 0.6 W at 1.5 A. */
+export const FC_OCV = 0.93;
+export const FC_FUEL_USE = 0.95; // share of the hydrogen that becomes current
+export const fuelCellVoltage = (i) => FC_OCV - 0.042 * Math.log1p(i / 0.01) - 0.206 * i;
+export function fuelCellOnLoad(ohm) {
+  if (!Number.isFinite(ohm)) return { v: FC_OCV, i: 0 };
+  const i = bisect((x) => fuelCellVoltage(x) - x * ohm, 0, 4);
+  return { v: i * ohm, i };
+}
+export const FAN = (() => { const i = bisect((x) => 0.01 - x * fuelCellVoltage(x), 0, 0.5); return { v: fuelCellVoltage(i), i }; })(); // 10 mW load
 
-// mL of gas per mol, collected over water at t °C and p kPa.
-export const molarVolume = (t, p) => (R * (t + 273.15) * 1000) / (p - vapourPressure(t));
+/* Gas */
+export const vapourPressure = (t) => 0.61121 * Math.exp((18.678 - t / 234.5) * (t / (257.14 + t))); // kPa, Buck equation
+export const molarVolume = (t, p) => (R * (t + 273.15) * 1000) / (p - vapourPressure(t)); // mL/mol, collected over water
+export const hydrogenRate = (amps, vm) => (Math.max(0, amps) / (2 * F)) * vm * 60; // mL/min
 
-// The fan draws 10 mW; the fuel cell feeds it at about 0.85 V.
-export const FAN_CURRENT = 0.01 / 0.85;
+/* Load box: the slider runs from 0 to 1; the top end is an open circuit. */
+export const OHM = { 2: [0.5, 200], 5: [0.1, 100] };
+export function sliderToOhm(exp, x) { const [a, b] = OHM[exp]; return x >= 0.995 ? Infinity : a * (b / a) ** (x / 0.99); }
 
 export function createSim() {
   const s = {
-    source: 'dc', dcVolts: 1.85, brightness: 1, angle: 0, temp: 25, pressure: 101.3,
-    fan: false, running: true, speed: 1,
+    exp: 1, source: 'dc', dcVolts: 1.85, brightness: 1, angle: 0, temp: 25, pressure: 101.3,
+    fan: false, running: true, speed: 1, load: 1, fcLoad: 'box', duration: 120, run: null, runs: [],
+    series: { 2: [], 3: [], 5: [] },
   };
-  const zero = () => Object.assign(s, {
-    t: 0, h2: START.h2, o2: START.o2, madeH2: 0, madeO2: 0, charge: 0, energy: 0,
-    log: [], nextLog: 0,
+  const zero = (h2 = START.h2, o2 = START.o2) => Object.assign(s, {
+    t: 0, h2, o2, madeH2: 0, madeO2: 0, usedH2: 0, charge: 0, energy: 0, log: [], nextLog: 0,
   });
   zero();
+  const reset = () => { s.run = null; if (s.exp === 5) zero(CAP, CAP / 2); else if (s.exp === 4) zero(0, 0); else zero(); };
+
+  function setExp(n) {
+    Object.assign(s, { exp: n, source: n === 2 ? 'solar' : 'dc', speed: 1, load: 1, fan: false, fcLoad: 'box', dcVolts: n === 3 ? 0 : 1.85, brightness: 1, angle: 0, running: true });
+    reset();
+  }
 
   function readings() {
-    let v = s.dcVolts, i;
-    if (s.source === 'dc') i = cellCurrent(v);
-    else ({ v, i } = solarOperatingPoint(irradiance(s.brightness, s.angle)));
-    const vm = molarVolume(s.temp, s.pressure);
-    const rH2 = ((FARADAY_EFF * i) / (2 * F)) * vm * 60;
-    const fanOn = s.fan && s.h2 > 0.02 && s.o2 > 0.01;
+    const g = irradiance(s.brightness, s.angle), vm = molarVolume(s.temp, s.pressure);
+    const off = { v: 0, i: 0 }, hasGas = s.h2 > 0.02 && s.o2 > 0.01;
+    let cell = off, solar = off, fc = off;
+    if (s.exp === 2) solar = solarOnLoad(g, sliderToOhm(2, s.load));
+    else if (s.exp === 5) fc = !hasGas ? off : s.fcLoad === 'fan' ? FAN : fuelCellOnLoad(sliderToOhm(5, s.load));
+    else {
+      if (s.source === 'solar' && s.exp === 1) cell = solar = solarOperatingPoint(g);
+      else if (s.exp !== 4 || s.run) cell = { v: s.dcVolts, i: cellCurrent(s.dcVolts) };
+      if (s.fan && hasGas) fc = FAN;
+    }
+    const main = s.exp === 2 ? solar : s.exp === 5 ? fc : cell;
+    const rH2 = hydrogenRate(cell.i - LOSS_CURRENT, vm);
     return {
-      v, i, p: v * i, rH2, rO2: rH2 / 2, fanOn, vm,
+      cell, solar, fc, g, vm, rH2, v: main.v, i: main.i, p: main.v * main.i,
+      useH2: hydrogenRate(fc.i / FC_FUEL_USE, vm),
+      ohm: s.exp === 2 || s.exp === 5 ? sliderToOhm(s.exp, s.load) : 0,
+      fanOn: fc === FAN, hasGas,
       ratio: s.madeO2 > 1e-9 ? s.madeH2 / s.madeO2 : 0,
       nTheory: (s.charge / (2 * F)) * 1000,
       nCollected: (s.madeH2 / vm) * 1000,
-      overVolt: v > V_LIMIT + 1e-6,
-      full: s.h2 >= CAP - 1e-6,
+      overVolt: cell.v > V_LIMIT + 1e-6,
+      full: s.h2 >= CAP - 1e-6 && cell.i > LOSS_CURRENT,
+      fcEff: (fc.v / E_TN) * (fc.i > 0 ? FC_FUEL_USE : 0),
     };
   }
 
   function record(r) {
-    s.log.push({ t: s.t, v: r.v, i: r.i, p: r.p, h2: s.h2, o2: s.o2, rH2: r.rH2 });
+    s.log.push({ t: s.t, v: r.v, i: r.i, p: r.p, h2: s.h2, o2: s.o2, theory: (s.charge / (2 * F)) * r.vm, rH2: r.rH2 });
     if (s.log.length > 4000) s.log = s.log.filter((_, k) => k % 2 === 0);
     s.nextLog = s.t + Math.max(0.5, s.t / 400);
   }
 
   function step(dt) {
+    if (s.exp === 4 && !s.run) return;
+    if (s.run) dt = Math.min(dt, s.run.duration - s.t);
     const r = readings();
     if (!s.log.length) record(r);
-    const used = r.fanOn ? (FAN_CURRENT / (2 * F)) * r.vm * dt : 0;
-    const h2 = (r.rH2 / 60) * dt;
+    const h2 = (r.rH2 / 60) * dt, used = (r.useH2 / 60) * dt;
     s.t += dt;
-    s.charge += r.i * dt;
-    s.energy += r.p * dt;
-    s.madeH2 += h2;
-    s.madeO2 += h2 / 2;
+    s.charge += r.cell.i * dt;
+    s.energy += r.cell.v * r.cell.i * dt;
+    s.madeH2 += h2; s.madeO2 += h2 / 2; s.usedH2 += used;
     s.h2 = Math.min(CAP, Math.max(0, s.h2 + h2 - used)); // extra gas bubbles away
     s.o2 = Math.min(CAP, Math.max(0, s.o2 + h2 / 2 - used / 2));
     if (s.t >= s.nextLog) record(readings());
+    if (s.run && s.t >= s.run.duration - 1e-9) finishRun(r);
   }
 
-  const csv = () => ['time_s,voltage_V,current_A,power_W,h2_mL,o2_mL,h2_rate_mL_min']
-    .concat(s.log.map((d) => [d.t.toFixed(1), d.v.toFixed(3), d.i.toFixed(4), d.p.toFixed(4),
-      d.h2.toFixed(3), d.o2.toFixed(3), d.rH2.toFixed(3)].join(','))).join('\n');
+  /* Exp 4: electrolyse for a fixed time from empty tanks, then compare gas and energy. */
+  function startRun() { zero(0, 0); s.run = { duration: s.duration }; s.running = true; }
+  function finishRun(r) {
+    record(r);
+    const theory = (s.charge / (2 * F)) * r.vm;
+    const faraday = theory ? s.madeH2 / theory : 0;
+    s.runs.push({ v: s.dcVolts, i: s.charge / s.t, t: s.t, theory, made: s.madeH2, faraday, energy: r.v ? (faraday * E_TN) / r.v : 0 });
+    s.run = null;
+  }
 
-  return { state: s, readings, step, reset: zero, csv };
+  /* Exp 2, 3 and 5: record points on a characteristic curve. */
+  const condition = () => (s.exp === 2 ? `${Math.round(s.brightness * 100)}% light, ${s.angle}°` : '');
+  function addPoint() {
+    const all = s.series[s.exp], r = readings(), label = condition();
+    let cur = all.at(-1);
+    if (!cur || cur.label !== label) { cur = { label, pts: [] }; all.push(cur); if (all.length > 3) all.shift(); }
+    cur.pts = cur.pts.filter((q) => Math.abs(q.v - r.v) > 1e-4 || Math.abs(q.i - r.i) > 1e-5);
+    cur.pts.push({ v: r.v, i: r.i, p: r.p });
+    cur.pts.sort((a, b) => (s.exp === 5 ? a.i - b.i : a.v - b.v));
+  }
+  const clearPoints = () => { s.series[s.exp] = []; };
+  const clearSeries = () => { const c = s.series[s.exp].at(-1); if (c && c.label === condition()) s.series[s.exp].pop(); };
+  function sweepPlan() { // setpoints for an automatic measurement
+    if (s.exp === 3) return Array.from({ length: 20 }, (_, k) => ({ dcVolts: +(k < 3 ? k * 0.5 : 1.2 + (k - 3) * 0.05).toFixed(2) })).filter((q) => q.dcVolts <= V_LIMIT);
+    return Array.from({ length: 18 }, (_, k) => ({ load: 1 - k / 17 }));
+  }
+
+  function csv() {
+    const rows = (head, list, f) => [head].concat(list.map((d) => f(d).join(','))).join('\n');
+    if (s.exp === 4) return rows('voltage_V,mean_current_A,time_s,h2_theory_mL,h2_measured_mL,faraday_efficiency,energy_efficiency', s.runs, (d) => [d.v.toFixed(2), d.i.toFixed(4), d.t.toFixed(0), d.theory.toFixed(3), d.made.toFixed(3), d.faraday.toFixed(4), d.energy.toFixed(4)]);
+    if (s.exp !== 1) return rows('series,voltage_V,current_A,power_W', s.series[s.exp].flatMap((q, k) => q.pts.map((d) => ({ ...d, k: q.label ? `"${q.label}"` : k + 1 }))), (d) => [d.k, d.v.toFixed(4), d.i.toFixed(4), d.p.toFixed(4)]);
+    return rows('time_s,voltage_V,current_A,power_W,h2_mL,o2_mL,h2_rate_mL_min', s.log, (d) => [d.t.toFixed(1), d.v.toFixed(3), d.i.toFixed(4), d.p.toFixed(4), d.h2.toFixed(3), d.o2.toFixed(3), d.rH2.toFixed(3)]);
+  }
+
+  return { state: s, readings, step, reset, setExp, startRun, addPoint, clearPoints, clearSeries, sweepPlan, csv };
+}
+
+/* What the recorded points say. Each returns null until there is enough data. */
+export function analyseSolar(pts) {
+  if (!pts || pts.length < 5) return null;
+  const voc = Math.max(...pts.map((d) => d.v)), isc = Math.max(...pts.map((d) => d.i));
+  const best = pts.reduce((a, b) => (b.p > a.p ? b : a));
+  if (!best.p) return null;
+  return { voc, isc, best, fill: best.p / (voc * isc), ohm: best.v / best.i };
+}
+export function analyseElectrolyser(pts) { // straight-line fit to the steep part of the curve
+  const top = Math.max(0, ...(pts ?? []).map((d) => d.i)), use = (pts ?? []).filter((d) => d.i > 0.3 * top && d.i > 0.1);
+  if (use.length < 3) return null;
+  const n = use.length, mv = use.reduce((a, d) => a + d.v, 0) / n, mi = use.reduce((a, d) => a + d.i, 0) / n;
+  const slope = use.reduce((a, d) => a + (d.v - mv) * (d.i - mi), 0) / use.reduce((a, d) => a + (d.v - mv) ** 2, 0);
+  const uz = mv - mi / slope;
+  return { slope, uz, over: uz - E_REV, ohm: 1 / slope };
+}
+export function analyseFuelCell(pts) {
+  if (!pts || pts.length < 5) return null;
+  const best = pts.reduce((a, b) => (b.p > a.p ? b : a));
+  if (!best.p) return null;
+  return { ocv: Math.max(...pts.map((d) => d.v)), best, ohm: best.v / best.i, eff: (best.v / E_TN) * FC_FUEL_USE };
 }
