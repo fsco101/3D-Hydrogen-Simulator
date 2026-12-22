@@ -20,8 +20,21 @@ The original site also has a **Case R11** tab. It isn't included, because its co
 
 - Drag to look around, scroll or pinch to zoom, and tap a part to learn about it.
 - Drag the lamp along its rail to change the light on the solar module.
-- **Explode** and **Ribs** take the cell apart. **Inside the cell** shows the molecules.
+- **Explode** takes the whole kit apart. **Base** separates the screws, acrylic plate, ribbed frame and feet, and **Ribs** opens one cell. **Inside the cell** shows the molecules.
 - W, A, S, D, Q and E move the camera.
+
+## Guided 3D tour
+
+**Play 3D tour** flies through the kit in 84 seconds, zooming in on each part while the matching control in the panel lights up. You can pause, scrub, jump to a stop or leave at any time.
+
+The tour is written in `src/tour.js` as a script that can draw any exact second. The site plays it live on its own 3D model. [HyperFrames](https://github.com/heygen-com/hyperframes) uses the same script to make a video:
+
+```bash
+npm run tour:preview   # open it in HyperFrames Studio
+npm run tour:render    # write tour/tour.mp4 (1280 × 720, 30 fps)
+```
+
+Rendering needs FFmpeg and Chrome. It is slow without a graphics card. HyperFrames sends anonymous usage data unless you run `npx hyperframes telemetry disable`.
 
 If the browser can't start 3D graphics, the controls, readings and plots still work. On slow devices the view lowers its sharpness, then turns off the base reflection.
 
@@ -47,6 +60,8 @@ On Vercel, import the repo and keep the detected Vite settings (`npm run build`,
 | `src/main.js` | Camera, controls, measurements and results |
 | `src/chart.js` | Plots |
 | `src/content.js` | Guide steps and part descriptions |
+| `src/tour.js` | The guided 3D tour: stops, camera moves and captions |
+| `scripts/build-tour.mjs` | Turns the build into a HyperFrames composition |
 
 ## Where the numbers come from
 
@@ -57,8 +72,9 @@ These are models, not measurements. Replace the constants in `src/sim.js` if you
 - **Gas loss:** 0.05 A of current is assumed to be lost, mainly to gas leaking through the membrane. It is fitted to the original's 6.14 mL/min at the same point.
 - **Solar curve:** fitted to the published ratings of 2 V, 350 mA and 500 mW.
 - **Fuel cell curve:** fitted to the manual's rating of about 0.6 W at 1.5 A. The 0.93 V open-circuit voltage and 97 mV/decade slope are close to published tests of this kit. It is assumed to turn 95% of the hydrogen into current.
+- **Base:** the plate follows photos of the real kit. The ribbed frame under it is a design choice, not a copy of a real part.
 - **Efficiencies:** based on hydrogen's higher heating value, equivalent to 1.481 V.
 
 ## Licenses
 
-Everything it uses is free and open source: three.js and Vite (MIT), and the Archivo fonts (SIL Open Font License). There are no paid services, API keys or downloaded 3D models.
+Everything it uses is free and open source: three.js and Vite (MIT), the Archivo fonts (SIL Open Font License), and HyperFrames (Apache 2.0) for the optional video. There are no paid services, API keys or downloaded 3D models.

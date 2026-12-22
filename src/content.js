@@ -67,5 +67,5 @@ export const PARTS = {
   fan: ['Fan', 'A load of about 10 mW that shows the fuel cell is working.'],
   supply: ['DC supply', 'Sets the voltage across the electrolyser. Keep it at or below 2.0 V to protect a real cell.'],
   loadbox: ['Load box', 'A variable resistor with a meter. It shows the voltage, current and resistance.'],
-  base: ['Base plate', 'Gloss black acrylic, 30 cm wide and 15 cm deep. It holds the whole kit.'],
+  base: ['Base', 'A gloss black acrylic plate, 30 cm wide and 15 cm deep, screwed to a ribbed frame on rubber feet. Choose Base below the model to see the layers.'],
 };

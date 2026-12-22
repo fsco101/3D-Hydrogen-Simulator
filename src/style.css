@@ -45,6 +45,27 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 392px}
 #alert{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:8px 14px;border-radius:6px;background:#a62113;color:#fff;font-weight:500}
 #no3d{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;padding:24px}
 #no3d p{max-width:34ch}
+#tourStart{position:absolute;z-index:2;top:12px;right:12px;background:var(--ink);color:#fff;box-shadow:0 1px 5px rgba(21,24,26,.35)}
+#tourStart:hover{background:#33393d}
+#tour{position:absolute;z-index:3;left:0;right:0;bottom:0;padding:12px 16px 14px;background:rgba(255,255,255,.95);border-top:1px solid var(--line)}
+#tour h2{font-size:22px}
+#tour p{margin:2px 0 10px;max-width:92ch;min-height:1.5em}
+.deck{display:flex;align-items:center;gap:12px}
+.deck input[type=range]{flex:1;--track:linear-gradient(90deg,var(--ink) var(--done,0%),#c9cecd var(--done,0%))}
+.deck button{flex:none}#tourPlay{min-width:84px;background:var(--ink);color:#fff}
+#tourClock{font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}
+#tourStops{display:flex;gap:2px;margin:6px -6px 0;overflow-x:auto;scrollbar-width:none}
+#tourStops button{flex:none;min-height:34px;padding:0 9px;background:none;color:var(--soft);font-size:15px;border-radius:5px}
+#tourStops button:hover{background:var(--fill)}
+#tourStops button[aria-current=true]{color:var(--ink);background:var(--fill)}
+.touring .tools{visibility:hidden}
+.touring #view{cursor:default}
+.spot{outline:3px solid var(--focus);outline-offset:6px;border-radius:4px}
+[data-film] header,[data-film] aside,[data-film] .deck,[data-film] #tourStops,[data-film] #tourStart{display:none!important}
+[data-film] #root{position:absolute;inset:0;overflow:hidden}
+[data-film] main{display:block;height:100%}[data-film] #stage{height:100%}
+[data-film] #tour{padding:20px 40px 24px}[data-film] #tour h2{font-size:34px}[data-film] #tour p{font-size:22px;margin:4px 0 0;max-width:none}
+.touring #veil{transition:none}
 .tools{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
 .tools>*{pointer-events:auto}
 .tools .seg{background:rgba(255,255,255,.88);box-shadow:0 1px 4px rgba(21,24,26,.18)}
@@ -113,5 +134,8 @@ summary{cursor:pointer;font-weight:500;min-height:32px}
   .tools{left:8px;right:8px;bottom:8px;gap:6px}
   .opts input[type=range]{width:84px}
   .tag{font-size:13px;padding:2px 7px}
+  #tour{padding:8px 12px 8px}#tour h2{font-size:18px}#tour p{font-size:15px;line-height:1.35;min-height:4.05em;margin-bottom:4px}
+  .deck{gap:8px}#tourStops{display:none}#tourPlay{min-width:72px}.deck button{padding:0 10px}
+  .touring main{grid-template-rows:minmax(300px,62dvh) minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

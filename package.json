@@ -8,7 +8,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "tour:build": "vite build && node scripts/build-tour.mjs",
+    "tour:preview": "npm run tour:build && npx --yes hyperframes@0.10.62 preview tour",
+    "tour:render": "npm run tour:build && npx --yes hyperframes@0.10.62 render tour --fps 30 --workers 1 --output tour/tour.mp4"
   },
   "dependencies": {
     "@fontsource/archivo": "^5.3.1",

@@ -25,6 +25,17 @@
     <div id="veil"></div>
     <p id="alert" role="status" hidden></p>
     <div id="no3d" hidden><h2>3D view unavailable</h2><p>This browser could not start 3D graphics. The controls, readings and plots still work.</p></div>
+    <button id="tourStart" type="button">Play 3D tour</button>
+    <div id="tour" hidden>
+      <div class="cap"><h2 id="tourTitle"></h2><p id="tourText"></p></div>
+      <div class="deck">
+        <button id="tourPlay" type="button">Pause</button>
+        <input id="tourBar" type="range" min="0" max="80" step="0.05" value="0" aria-label="Position in the tour">
+        <span id="tourClock"></span>
+        <button id="tourClose" type="button">Exit tour</button>
+      </div>
+      <div id="tourStops" role="group" aria-label="Tour stops"></div>
+    </div>
     <div class="tools">
       <div class="seg views" id="views" role="group" aria-label="Camera view"></div>
       <div class="seg opts">

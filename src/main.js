@@ -13,12 +13,14 @@ import { studioEnvironment } from './studio.js';
 import { createChart, niceMax } from './chart.js';
 import { EXPERIMENTS, PARTS } from './content.js';
 import { INK } from './colors.js';
+import { createTour, CHAPTERS, DURATION } from './tour.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sim = M.createSim(), s = sim.state;
 const chart = createChart($('plot'));
-const ui = { explode: 0, labels: true, flow: true, view: 'iso', part: null, isolate: null, step: 0, plot: 'a', sweep: null };
+const ui = { explode: 0, labels: true, flow: true, view: 'iso', part: null, isolate: null, step: 0, plot: 'a', sweep: null, tour: false };
+const film = document.body.hasAttribute('data-film'); // the page HyperFrames records
 const steps = () => EXPERIMENTS[s.exp].steps;
 const activeCell = () => (s.exp === 5 ? 'fuelcell' : 'electrolyser');
 const lit = () => s.exp === 2 || (s.exp === 1 && s.source === 'solar');
@@ -31,6 +33,7 @@ const VIEWS = {
   top: { label: 'Top', get: () => ({ at: [0, 0, s.exp === 5 || s.exp === 2 ? 3 : -3], dir: [0, 1, 0.02], w: 36, h: 30 }) },
   tanks: { label: 'Collectors', get: () => ({ at: [0.2, 5.3, 0], dir: [-0.02, 0.17, 1], w: 11.5, h: 12.5 }) },
   fan: { label: 'Output', get: () => ({ at: [12.6, 5.6, 0], dir: [0.85, 0.3, 1], w: 14, h: 14 }) },
+  base: { label: 'Base', explode: 1, isolate: 'base', get: () => ({ at: [0, 0.7, 0], dir: [-0.45, 0.42, 1], w: 38, h: 18 }) },
   ribs: { label: 'Ribs', explode: 1, isolate: true, get: () => ({ at: [s.exp === 5 ? 7 : -7, 2.6, 0], dir: [-0.85, 0.42, 0.62], w: 16, h: 10.5 }) },
   inside: { label: 'Inside the cell' },
   electrolyser: { get: () => ({ at: [-6.2, 3.5, 0.2], dir: [0.42, 0.42, 1], w: 14, h: 11.5 }) },
@@ -49,6 +52,8 @@ function start3D() {
   const lab = createLab({ mirrorSize: small ? 512 : 1024 }), micro = createMicro();
   lab.scene.environment = micro.scene.environment = env;
   lab.scene.environmentIntensity = 0.85; micro.scene.environmentIntensity = 0.55;
+  // Glossy black parts take their own, dimmer copy of the studio so softboxes don't bleach them
+  lab.scene.traverse((o) => { if (o.material?.envMapIntensity !== undefined && o.material.envMapIntensity !== 1) o.material.envMap = env; });
   const tagLayer = () => { const r = new CSS2DRenderer(); r.domElement.className = 'tags'; stage.insertBefore(r.domElement, $('veil')); return r; };
   const labTags = tagLayer(), microTags = tagLayer();
 
@@ -58,14 +63,16 @@ function start3D() {
   Object.assign(microCtl, { enableDamping: true, dampingFactor: 0.09, minDistance: 10, maxDistance: 70, enabled: false });
 
   const tools = document.querySelector('.tools');
+  const footer = () => (ui.tour ? $('tour') : tools).offsetHeight + 12;
   let inside = false, tween = null, timer = 0;
   const frame = (cam, at, dir, w, h) => {
     const t = Math.tan((cam.fov * Math.PI) / 360);
-    const room = 1 - Math.min(0.4, (tools.offsetHeight + 12) / (stage.clientHeight || 1)); // clear of the buttons
+    const room = 1 - Math.min(0.45, footer() / (stage.clientHeight || 1)); // clear of the buttons or the tour caption
     return { at, pos: at.clone().addScaledVector(dir.clone().normalize(), Math.max(h / room / 2 / t, w / 2 / t / cam.aspect)) };
   };
   const pose = (name) => {
     const v = VIEWS[name].get(), grow = VIEWS[name].explode ? 0 : ui.explode;
+    v.at[1] += grow * 3.4; // the kit rises as it comes apart
     return frame(camera, new THREE.Vector3(...v.at), new THREE.Vector3(...v.dir), v.w * (1 + grow * 0.35), v.h * (1 + grow * 0.35));
   };
   function placeMicro() {
@@ -82,7 +89,7 @@ function start3D() {
     stage.classList.toggle('inside', on);
     if (on) placeMicro();
   }
-  const isolate = () => { for (const [k, p] of Object.entries(lab.parts)) if (k !== 'base' && k !== 'supply' && k !== 'loadbox') p.group.visible = !ui.isolate || ui.isolate === k; };
+  const isolate = () => { for (const [k, p] of Object.entries(lab.parts)) if (!['base', 'frame', 'feet', 'screws', 'supply', 'loadbox'].includes(k)) p.group.visible = !ui.isolate || ui.isolate === k; };
   function go(name) {
     clearTimeout(timer);
     const veil = $('veil'), wait = (t, f) => { timer = setTimeout(f, calm ? 0 : t); };
@@ -107,7 +114,8 @@ function start3D() {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false); labTags.setSize(w, h); microTags.setSize(w, h);
-    for (const c of [camera, microCam]) { c.aspect = w / h; c.setViewOffset(w, h, 0, (tools.offsetHeight + 12) / 2, w, h); }
+    for (const c of [camera, microCam]) { c.aspect = w / h; c.setViewOffset(w, h, 0, footer() / 2, w, h); }
+    if (ui.tour) return;
     if (inside) placeMicro();
     else if (!tween && VIEWS[ui.view]?.get) { const p = pose(ui.view); camera.position.copy(p.pos); controls.target.copy(p.at); }
   }
@@ -127,13 +135,13 @@ function start3D() {
   };
   canvas.addEventListener('pointerdown', (e) => {
     tween = null;
-    if (inside) return;
+    if (inside || ui.tour) return;
     aim(e); down = { x: e.clientX, y: e.clientY };
     if (onLamp()) { lampDrag = true; controls.enabled = false; canvas.setPointerCapture(e.pointerId); }
     canvas.classList.add('drag');
   }, { capture: true });
   canvas.addEventListener('pointermove', (e) => {
-    if (inside) return;
+    if (inside || ui.tour) return;
     aim(e);
     if (lampDrag) {
       const { centre, n, side } = lab.lampPlane, c = centre();
@@ -161,7 +169,7 @@ function start3D() {
   addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
   addEventListener('blur', () => held.clear());
   function walk(dt) {
-    if (!held.size || inside) return;
+    if (!held.size || inside || ui.tour) return;
     tween = null;
     const f = controls.target.clone().sub(camera.position).setY(0).normalize(), r = new THREE.Vector3(-f.z, 0, f.x), m = new THREE.Vector3();
     const has = (k) => (held.has(k) ? 1 : 0);
@@ -181,6 +189,22 @@ function start3D() {
 
   return {
     go, focus,
+    /* The tour places the camera itself, for one exact second at a time */
+    tour: {
+      begin() { clearTimeout(timer); tween = null; $('veil').classList.remove('on'); controls.enabled = microCtl.enabled = false; resize(); },
+      end() { $('veil').style.opacity = ''; setInside(false); resize(); },
+      camera({ at, dir, w, h }, within) {
+        if (within !== inside) { setInside(within); controls.enabled = microCtl.enabled = false; }
+        isolate();
+        const f = frame(camera, new THREE.Vector3(...at), new THREE.Vector3(...dir), w, h);
+        camera.position.copy(f.pos); camera.lookAt(f.at); controls.target.copy(f.at);
+      },
+      micro({ at, dir, w, h }) { const f = frame(microCam, new THREE.Vector3(...at), new THREE.Vector3(...dir), w, h); microCam.position.copy(f.pos); microCam.lookAt(f.at); microCtl.target.copy(f.at); },
+      step(dt, r) { lab.update(dt, sim, r, ui); if (inside) { micro.setFuelCell(false); micro.update(dt, r.cell.i, true); } },
+      settle(r) { lab.settle(sim, r, ui); if (inside) for (let k = 0; k < 90; k++) micro.update(1 / 30, r.cell.i, true); },
+      paint() { const [a, b] = inside ? [micro.scene, microCam] : [lab.scene, camera]; renderer.render(a, b); (inside ? microTags : labTags).render(a, b); },
+      speed: (dt) => watchSpeed(dt),
+    },
     refit() { if (!inside) { if (ui.part) focus(ui.part); else if (VIEWS[ui.view]?.get) glide(pose(ui.view), 0.5); } },
     render(dt, r) {
       watchSpeed(dt);
@@ -199,7 +223,6 @@ function start3D() {
       }
       controls.update();
       lab.update(dt, sim, r, ui);
-      if (ui.isolate) { lab.parts.supply.group.visible = lab.parts.loadbox.group.visible = false; }
       renderer.render(lab.scene, camera); labTags.render(lab.scene, camera);
     },
   };
@@ -209,6 +232,7 @@ function no3D(error) {
   console.warn('3D view is off:', error);
   three = null;
   $('no3d').hidden = false; $('view').hidden = true; document.querySelector('.tools').hidden = true;
+  $('tourStart').hidden = true;
   document.querySelectorAll('.tags').forEach((t) => t.remove());
 }
 
@@ -298,7 +322,7 @@ $('csv').onclick = async () => {
 /* ---------- Experiments, guide and part card ---------- */
 function show(view) {
   ui.view = view;
-  if (view !== 'inside') { ui.explode = VIEWS[view].explode ?? 0; ui.isolate = VIEWS[view].isolate ? activeCell() : null; }
+  if (view !== 'inside') { ui.explode = VIEWS[view].explode ?? 0; const iso = VIEWS[view].isolate; ui.isolate = iso === true ? activeCell() : iso ?? null; }
   syncInputs(); three?.go(view);
 }
 function showCard() {
@@ -317,12 +341,15 @@ function goStep(k) {
   if (step.act === 'sweep') startSweep(); if (step.act === 'run') startRun();
   readout();
 }
-function openExp(n) {
-  stopSweep(); sim.setExp(n); ui.plot = 'a';
+function layoutFor(n) {
+  ui.plot = 'a';
   document.querySelectorAll('[data-exp]').forEach((el) => { el.hidden = !el.dataset.exp.split(' ').includes(String(n)); });
   $('tabs').querySelectorAll('button').forEach((b) => { const on = +b.dataset.v === n; b.setAttribute('aria-current', String(on)); if (on) $('tabs').scrollTo({ left: b.offsetLeft - $('tabs').offsetLeft - 60, behavior: calm ? 'auto' : 'smooth' }); });
   const kinds = { 1: ['Gas', 'Power'], 2: ['Current', 'Power'], 5: ['Voltage', 'Power'] }[n];
   $('plotKind').hidden = !kinds; buttons($('plotKind'), kinds ? [['a', kinds[0]], ['b', kinds[1]]] : []); press($('plotKind'), 'a');
+}
+function openExp(n) {
+  stopSweep(); sim.setExp(n); layoutFor(n);
   document.querySelector('aside').scrollTop = 0;
   if (location.hash !== `#exp-${n}`) history.replaceState(null, '', `#exp-${n}`);
   goStep(0);
@@ -390,21 +417,84 @@ function readout() {
   if (($('run').textContent === 'Stop run') !== !!s.run) syncInputs();
 }
 
+/* ---------- Guided 3D tour ---------- */
+const clockText = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+let tourTime = 0, tourPlaying = false, before = 1;
+const tour = createTour({
+  s, ui,
+  camera: (c, inside) => three.tour.camera(c, inside), micro: (c) => three.tour.micro(c),
+  step: (dt) => three.tour.step(dt, sim.readings()), jump: () => three.tour.settle(sim.readings()),
+  veil: (x) => { $('veil').style.opacity = x; },
+  caption: (x) => { $('tourTitle').style.opacity = $('tourText').style.opacity = x; },
+  chapter(c, k) {
+    $('tourTitle').textContent = c.title; $('tourText').textContent = c.text;
+    if (film) return;
+    [...$('tourStops').children].forEach((b, n) => b.setAttribute('aria-current', String(n === k)));
+    layoutFor(c.exp); syncInputs();
+    document.querySelectorAll('.spot').forEach((el) => el.classList.remove('spot'));
+    const el = $(c.control), box = el && (el.closest('.nums > div, .gas, #dcBox, #solarBox, #loadBox, #fcLoad, #tabs, .opts') ?? el);
+    if (box) { box.classList.add('spot'); if (box.closest('aside')) { const a = document.querySelector('aside'); a.scrollTo({ top: box.offsetTop - a.offsetTop - 90, behavior: calm ? 'auto' : 'smooth' }); } }
+  },
+});
+function drawTour(t) {
+  tourTime = Math.min(DURATION, Math.max(0, t));
+  tour.draw(tourTime); three.tour.paint();
+  $('tourBar').value = tourTime; $('tourBar').style.setProperty('--done', `${(tourTime / DURATION) * 100}%`);
+  $('tourClock').textContent = `${clockText(tourTime)} / ${clockText(DURATION)}`;
+}
+const setTourPlaying = (on) => { tourPlaying = on; $('tourPlay').textContent = on ? 'Pause' : tourTime >= DURATION ? 'Replay' : 'Play'; };
+function startTour() {
+  if (!three) return;
+  stopSweep(); before = s.exp; sim.reset(); s.log = []; ui.tour = true; ui.part = null; tour.forget();
+  document.body.classList.add('touring'); $('tour').hidden = false; $('tourStart').hidden = true;
+  three.tour.begin(); drawTour(0); setTourPlaying(true); if (!film) $('tourPlay').focus({ preventScroll: true });
+}
+function stopTour() {
+  ui.tour = false; ui.labels = true; tourPlaying = false;
+  document.body.classList.remove('touring'); $('tour').hidden = true; $('tourStart').hidden = false;
+  document.querySelectorAll('.spot').forEach((el) => el.classList.remove('spot'));
+  three?.tour.end(); openExp(before);
+}
+const seekTour = (t) => { drawTour(t); readout(); syncInputs(); setTourPlaying(tourPlaying); };
+$('tourBar').max = DURATION;
+buttons($('tourStops'), CHAPTERS.map((c, k) => [k, c.title]));
+$('tourStart').onclick = startTour;
+$('tourClose').onclick = stopTour;
+$('tourPlay').onclick = () => { if (!tourPlaying && tourTime >= DURATION) seekTour(0); setTourPlaying(!tourPlaying); };
+$('tourBar').addEventListener('input', (e) => seekTour(+e.target.value));
+onPick($('tourStops'), (k) => { seekTour(CHAPTERS[+k].start + (+k ? 0.001 : 0)); setTourPlaying(true); });
+addEventListener('keydown', (e) => { if (ui.tour && e.key === 'Escape') stopTour(); });
+// Using any control in the panel or the tabs hands the kit back to the person.
+for (const el of [document.querySelector('aside'), document.querySelector('header')]) el.addEventListener('pointerdown', (e) => { if (ui.tour && e.target.closest('button, input, label, summary')) stopTour(); }, { capture: true });
+
 /* ---------- Start ---------- */
 const fromHash = () => +(/^#exp-([1-5])$/.exec(location.hash)?.[1] ?? 1);
 const begin = () => {
   try { three = start3D(); } catch (e) { no3D(e); }
   $('view').addEventListener('webglcontextlost', (e) => { e.preventDefault(); no3D(new Error('graphics context lost')); });
   openExp(fromHash());
+  if (film) return startFilm();
   if (calm) { s.running = false; syncInputs(); }
   addEventListener('hashchange', () => { if (fromHash() !== s.exp) openExp(fromHash()); });
   requestAnimationFrame(tick);
 };
+// HyperFrames asks for one exact second at a time through its hf-seek event.
+function startFilm() {
+  startTour(); $('tour').removeAttribute('hidden');
+  addEventListener('hf-seek', (e) => drawTour(e.detail.time));
+}
 let last = null, sinceUi = 0;
 function tick(now) {
   requestAnimationFrame(tick);
   const real = last === null ? 0 : (now - last) / 1000, dt = Math.min(0.1, real);
   last = now;
+  if (ui.tour) {
+    try {
+      if (tourPlaying) { drawTour(tourTime + dt); three.tour.speed(dt); if (tourTime >= DURATION) setTourPlaying(false); }
+      if ((sinceUi += dt) > 0.12) { sinceUi = 0; readout(); syncInputs(); }
+    } catch (e) { stopTour(); no3D(e); }
+    return;
+  }
   runSweep(dt);
   if (s.running) sim.step(dt * s.speed);
   sinceUi += dt;
@@ -412,4 +502,5 @@ function tick(now) {
   if (three) { try { three.render(dt, sim.readings()); } catch (e) { no3D(e); } }
 }
 // Labels printed on the model need the font, so wait for it briefly.
-Promise.race([Promise.all(['400', '600'].map((w) => document.fonts.load(`${w} 40px Archivo`))), new Promise((ok) => setTimeout(ok, 1500))]).catch(() => {}).then(begin);
+const ready = Promise.race([Promise.all(['400', '600'].map((w) => document.fonts.load(`${w} 40px Archivo`))), new Promise((ok) => setTimeout(ok, 1500))]).catch(() => {}).then(begin);
+if (film) ((window.__hf ??= {}).buildReady ??= {}).tour = ready; // HyperFrames waits for the scene before the first frame
