@@ -59,17 +59,30 @@ export const hydrogenRate = (amps, vm) => (Math.max(0, amps) / (2 * F)) * vm * 6
 export const OHM = { 2: [0.5, 200], 5: [0.1, 100] };
 export function sliderToOhm(exp, x) { const [a, b] = OHM[exp]; return x >= 0.995 ? Infinity : a * (b / a) ** (x / 0.99); }
 
+/* Faults. The limits are realistic, but heating and wear run faster than on a real bench so you can watch them.
+   A pocket of about 100 mL of air is followed around the kit, so 1 mL of loose hydrogen is about 1 %. */
+export const SUPPLY_MAX = 3; // A, where the DC supply starts to limit the current
+export const TRIP_AFTER = 8; // s at the current limit before the supply switches off
+export const LFL = 4; // %, least hydrogen in air that can ignite
+export const BIG = 7.5; // %, a pocket large enough to break the tank in this model
+const LEAK = 0.8, CLEARS = 12; // mL/s through a loose hose, and s for loose hydrogen to drift away
+const WIRE = 0.05, BURNED = 0.3; // ohm: a steel wire across the sockets, and a burned-through membrane
+const HEAT = { electrolyser: 14, fuelcell: 15 }, WARM_UP = 18, FC_HOT = 70; // K/W, s, and the °C at which the fuel cell dries out
+const noFaults = () => ({ short: false, swap: false, leak: false, flame: false, tripped: false, burst: false, limit: 0, cellHeat: 0, fcHeat: 0, wearCell: 0, wearFc: 0, deadCell: false, deadFc: false, air: 0, mix: 0, arc: 0 });
+
 export function createSim() {
   const s = {
     exp: 1, source: 'dc', dcVolts: 1.85, brightness: 1, angle: 0, temp: 25, pressure: 101.3,
     fan: false, running: true, speed: 1, load: 1, fcLoad: 'box', duration: 120, run: null, runs: [],
-    series: { 2: [], 3: [], 5: [] },
+    series: { 2: [], 3: [], 5: [] }, f: noFaults(), events: [],
   };
+  const happen = (type, more) => s.events.push({ type, ...more }); // read and cleared by the page
   const zero = (h2 = START.h2, o2 = START.o2) => Object.assign(s, {
     t: 0, h2, o2, madeH2: 0, madeO2: 0, usedH2: 0, charge: 0, energy: 0, log: [], nextLog: 0,
   });
   zero();
-  const reset = () => { s.run = null; if (s.exp === 5) zero(CAP, CAP / 2); else if (s.exp === 4) zero(0, 0); else zero(); };
+  const repair = () => { s.f = noFaults(); s.events.length = 0; };
+  const reset = () => { s.run = null; repair(); if (s.exp === 5) zero(CAP, CAP / 2); else if (s.exp === 4) zero(0, 0); else zero(); };
 
   function setExp(n) {
     Object.assign(s, { exp: n, source: n === 2 ? 'solar' : 'dc', speed: 1, load: 1, fan: false, fcLoad: 'box', dcVolts: n === 3 ? 0 : 1.85, brightness: 1, angle: 0, running: true });
@@ -79,18 +92,27 @@ export function createSim() {
   function readings() {
     const g = irradiance(s.brightness, s.angle), vm = molarVolume(s.temp, s.pressure);
     const off = { v: 0, i: 0 }, hasGas = s.h2 > 0.02 && s.o2 > 0.01;
-    let cell = off, solar = off, fc = off;
-    if (s.exp === 2) solar = solarOnLoad(g, sliderToOhm(2, s.load));
-    else if (s.exp === 5) fc = !hasGas ? off : s.fcLoad === 'fan' ? FAN : fuelCellOnLoad(sliderToOhm(5, s.load));
+    const f = s.f, canRun = hasGas && !f.deadFc && !f.burst;
+    let cell = off, solar = off, fc = off, out = off; // out: what the power source delivers, which is not always what the cell gets
+    if (s.exp === 2) solar = solarOnLoad(g, f.short ? WIRE : sliderToOhm(2, s.load));
+    else if (s.exp === 5) fc = !canRun ? off : f.short ? fuelCellOnLoad(WIRE) : s.fcLoad === 'fan' ? FAN : fuelCellOnLoad(sliderToOhm(5, s.load));
     else {
-      if (s.source === 'solar' && s.exp === 1) cell = solar = solarOperatingPoint(g);
-      else if (s.exp !== 4 || s.run) cell = { v: s.dcVolts, i: cellCurrent(s.dcVolts) };
-      if (s.fan && hasGas) fc = FAN;
+      if (s.source === 'solar' && s.exp === 1) {
+        if (f.short || f.deadCell) out = solar = solarOnLoad(g, f.short ? WIRE : BURNED);
+        else if (!f.burst) out = cell = solar = solarOperatingPoint(g);
+      } else if ((s.exp !== 4 || s.run) && !f.tripped && !f.burst) {
+        if (f.short || f.deadCell) { const ohm = f.short ? WIRE : BURNED, i = Math.min(SUPPLY_MAX, s.dcVolts / ohm); out = { v: i * ohm, i }; }
+        else { const i = cellCurrent(s.dcVolts) * (1 - 0.3 * f.wearCell) * (f.swap ? 0.7 : 1); out = { v: s.dcVolts, i }; cell = f.swap ? { v: -s.dcVolts, i: -i } : out; }
+      }
+      if (s.fan && canRun) fc = FAN;
     }
-    const main = s.exp === 2 ? solar : s.exp === 5 ? fc : cell;
+    const main = s.exp === 2 ? solar : s.exp === 5 ? fc : f.swap && cell !== off ? cell : out;
     const rH2 = hydrogenRate(cell.i - LOSS_CURRENT, vm);
     return {
-      cell, solar, fc, g, vm, rH2, v: main.v, i: main.i, p: main.v * main.i,
+      cell, solar, fc, out, g, vm, rH2, v: main.v, i: main.i, p: main.v * main.i,
+      limited: out.i >= SUPPLY_MAX - 1e-6,
+      cellTemp: s.temp + (s.exp === 5 ? f.fcHeat : f.cellHeat), wear: s.exp === 5 ? f.wearFc : f.wearCell,
+      flammable: f.air >= LFL, faulty: f.short || f.swap || f.leak || f.tripped || f.burst || f.deadCell || f.deadFc,
       useH2: hydrogenRate(fc.i / FC_FUEL_USE, vm),
       ohm: s.exp === 2 || s.exp === 5 ? sliderToOhm(s.exp, s.load) : 0,
       fanOn: fc === FAN, hasGas,
@@ -116,17 +138,72 @@ export function createSim() {
     if (!s.log.length) record(r);
     const h2 = (r.rH2 / 60) * dt, used = (r.useH2 / 60) * dt;
     s.t += dt;
-    s.charge += r.cell.i * dt;
+    s.charge += Math.max(0, r.cell.i) * dt;
     s.energy += r.cell.v * r.cell.i * dt;
     s.madeH2 += h2; s.madeO2 += h2 / 2; s.usedH2 += used;
     s.h2 = Math.min(CAP, Math.max(0, s.h2 + h2 - used)); // extra gas bubbles away
     s.o2 = Math.min(CAP, Math.max(0, s.o2 + h2 / 2 - used / 2));
+    stepFaults(dt, r);
     if (s.t >= s.nextLog) record(readings());
     if (s.run && s.t >= s.run.duration - 1e-9) finishRun(r);
   }
 
+  /* What goes wrong over time */
+  const near = (now, to, dt) => to + (now - to) * Math.exp(-dt / WARM_UP);
+  function stepFaults(dt, r) {
+    const f = s.f;
+    // Heat: everything above the energy that ends up in the gas, or below it for the fuel cell
+    const warm = f.deadCell && !f.short ? r.out.v * r.out.i : Math.abs(r.cell.i) * Math.max(0, Math.abs(r.cell.v) - E_TN);
+    f.cellHeat = near(f.cellHeat, HEAT.electrolyser * warm, dt);
+    f.fcHeat = near(f.fcHeat, HEAT.fuelcell * r.fc.i * (E_TN - r.fc.v), dt);
+    // Too much voltage, or the wrong direction, wears the electrolyser out
+    if (!f.deadCell && r.cell.i) {
+      const over = Math.max(0, r.cell.v - V_LIMIT);
+      f.wearCell += dt * (over > 1e-6 ? (0.08 + (over / 0.3) ** 1.3) / 27 : f.swap && r.cell.i < -0.05 ? 1 / 40 : 0);
+      if (f.wearCell >= 1) { f.wearCell = 1; f.deadCell = true; happen('burn', { part: 'electrolyser', why: f.swap ? 'swap' : 'volts' }); }
+    }
+    if (!f.deadFc && s.temp + f.fcHeat > FC_HOT) {
+      f.wearFc += dt / 10;
+      if (f.wearFc >= 1) { f.wearFc = 1; f.deadFc = true; happen('burn', { part: 'fuelcell', why: 'heat' }); }
+    }
+    // Reversed leads send each gas into the wrong tank, where they mix
+    if (f.swap && r.cell.i < -LOSS_CURRENT) {
+      const q = (hydrogenRate(-r.cell.i - LOSS_CURRENT, r.vm) / 60) * dt;
+      s.o2 = Math.min(CAP, s.o2 + q); s.h2 = Math.min(CAP, s.h2 + q / 2); f.mix = Math.min(2 * CAP, f.mix + 1.5 * q);
+    }
+    // The supply protects itself after a while at its limit
+    f.limit = r.limited ? f.limit + dt : Math.max(0, f.limit - dt / 2);
+    if (r.limited && f.limit >= TRIP_AFTER) { f.tripped = true; happen('trip', { why: f.short ? 'short' : 'burned' }); }
+    // Loose hydrogen builds up around the kit and drifts away. A flame at the hose burns it as it comes out.
+    f.air *= Math.exp(-dt / CLEARS);
+    if (f.leak && s.h2 > 0) {
+      const q = Math.min(s.h2, LEAK * dt); s.h2 -= q;
+      if (f.flame) { if (s.h2 <= 0) { f.flame = false; happen('flameout'); } } else f.air += (q / dt) * CLEARS * (1 - Math.exp(-dt / CLEARS));
+    } else f.flame = false;
+    // A short circuit keeps throwing sparks
+    if (f.short && r.i > 1) { f.arc += dt; if (f.arc > 0.7) { f.arc = 0; spark(); } }
+  }
+  function spark() {
+    const f = s.f; happen('spark');
+    const pop = f.air >= LFL ? f.air : 0, tank = f.mix >= 3 ? f.mix : 0;
+    if (f.burst || (!pop && !tank)) return;
+    const big = tank > 0 || pop >= BIG;
+    happen('bang', { size: Math.min(1, (pop + tank) / 14), big, why: tank ? 'mix' : 'leak' });
+    f.air = 0;
+    if (big) { Object.assign(f, { burst: true, leak: false, flame: false, short: false, mix: 0, limit: 0 }); s.h2 = s.o2 = 0; if (s.run) s.run = null; }
+    else if (f.leak && s.h2 > 0.2) f.flame = true;
+  }
+  /* What the person can do wrong on purpose: 'short', 'swap' or 'leak' */
+  function toggleFault(name) {
+    const f = s.f; f[name] = !f[name];
+    if (name === 'short') { f.arc = 0; if (f.short && readings().i > 1) spark(); }
+    if (name === 'leak' && !f.leak) f.flame = false;
+    if (name === 'swap') f.tripped = false;
+    if (name === 'short' && !f.short) { f.tripped = false; f.limit = 0; }
+  }
+
   /* Exp 4: electrolyse for a fixed time from empty tanks, then compare gas and energy. */
-  function startRun() { zero(0, 0); s.run = { duration: s.duration }; s.running = true; }
+  function startRun() { repair(); zero(0, 0); s.run = { duration: s.duration }; s.running = true; }
   function finishRun(r) {
     record(r);
     const theory = (s.charge / (2 * F)) * r.vm;
@@ -159,7 +236,7 @@ export function createSim() {
     return rows('time_s,voltage_V,current_A,power_W,h2_mL,o2_mL,h2_rate_mL_min', s.log, (d) => [d.t.toFixed(1), d.v.toFixed(3), d.i.toFixed(4), d.p.toFixed(4), d.h2.toFixed(3), d.o2.toFixed(3), d.rH2.toFixed(3)]);
   }
 
-  return { state: s, readings, step, reset, setExp, startRun, addPoint, clearPoints, clearSeries, sweepPlan, csv };
+  return { state: s, readings, step, reset, repair, toggleFault, spark, setExp, startRun, addPoint, clearPoints, clearSeries, sweepPlan, csv };
 }
 
 /* What the recorded points say. Each returns null until there is enough data. */

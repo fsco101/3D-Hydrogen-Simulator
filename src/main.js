@@ -11,16 +11,17 @@ import { createLab } from './lab.js';
 import { createMicro } from './micro.js';
 import { studioEnvironment } from './studio.js';
 import { createChart, niceMax } from './chart.js';
-import { EXPERIMENTS, PARTS } from './content.js';
+import { EXPERIMENTS, INCIDENTS, PARTS } from './content.js';
 import { INK } from './colors.js';
 import { createTour, CHAPTERS, DURATION } from './tour.js';
-import { createSound } from './sound.js';
+import { createFaultSound, createSound } from './sound.js';
+import { createEffects } from './effects.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sim = M.createSim(), s = sim.state;
 const chart = createChart($('plot'));
-const ui = { explode: 0, labels: true, flow: true, view: 'iso', part: null, isolate: null, step: 0, plot: 'a', sweep: null, tour: false };
+const ui = { explode: 0, labels: true, flow: true, view: 'iso', part: null, isolate: null, step: 0, plot: 'a', sweep: null, tour: false, incident: null };
 const film = document.body.hasAttribute('data-film'); // the page HyperFrames records
 const steps = () => EXPERIMENTS[s.exp].steps;
 const activeCell = () => (s.exp === 5 ? 'fuelcell' : 'electrolyser');
@@ -38,6 +39,11 @@ const VIEWS = {
   base: { label: 'Base parts', explode: 1, isolate: 'base', get: () => ({ at: [0, 0, 0], dir: [-0.2, 0.95, 1], w: 60, h: 46 }) },
   cell: { label: 'Cell parts', explode: 1, isolate: true, get: () => ({ at: s.exp === 5 ? [-5, 2.2, 10.4] : [-8, 2.2, -3.2], dir: [-0.55, 0.42, 0.9], w: 16, h: 9.5 }) },
   inside: { label: 'Inside the cell' },
+  // Used by the faults
+  bang: { get: () => ({ at: [-4.5, 2.6, 3.5], dir: [-0.05, 0.5, 1], w: 38, h: 25 }) },
+  leak: { get: () => ({ at: [-3.2, 3.6, 5.6], dir: [0.5, 0.62, 1], w: 19, h: 14 }) },
+  short: { get: () => (s.exp === 2 ? { at: [-13.4, 1.6, -9.9], dir: [1, 0.85, -0.3], w: 17, h: 11 } : s.exp === 5 ? { at: [-5, 3, 10.4], dir: [0.16, 0.62, 1], w: 17, h: 11 } : { at: [-8, 3, -3.2], dir: [0.12, 0.72, 1], w: 17, h: 12 }) },
+  wires: { get: () => ({ at: [-19.5, 1, 1], dir: [0, 0.6, 1], w: 38, h: 18 }) },
   electrolyser: { get: () => ({ at: [-7.7, 2.9, -2.4], dir: [0.04, 0.72, 1], w: 18, h: 13.5 }) },
   solar: { get: () => ({ at: [-17, 3.6, -8.4], dir: [-0.62, 0.5, 1], w: 29, h: 22 }) },
   loadbox: { get: () => (s.exp === 5 ? { at: [-3, 0.2, 17], dir: [0.06, 0.72, 1], w: 21, h: 19 } : { at: [-14.5, 0.4, 12.5], dir: [0.06, 0.72, 1], w: 26, h: 25 }) },
@@ -51,7 +57,7 @@ function start3D() {
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 0.95;
   const env = studioEnvironment(renderer);
-  const lab = createLab(), micro = createMicro();
+  const lab = createLab(), micro = createMicro(), fx = createEffects(lab.scene);
   lab.scene.environment = micro.scene.environment = env;
   lab.scene.environmentIntensity = 0.85; micro.scene.environmentIntensity = 0.55;
   // Glossy black parts take their own, dimmer copy of the studio so softboxes don't bleach them
@@ -59,8 +65,8 @@ function start3D() {
   const tagLayer = () => { const r = new CSS2DRenderer(); r.domElement.className = 'tags'; stage.insertBefore(r.domElement, $('veil')); return r; };
   const labTags = tagLayer(), microTags = tagLayer();
 
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 320), controls = new OrbitControls(camera, canvas);
-  Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, minDistance: 6, maxDistance: 170 });
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 600), controls = new OrbitControls(camera, canvas);
+  Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, minDistance: 6, maxDistance: 340 });
   const microCam = new THREE.PerspectiveCamera(34, 1, 0.5, 160), microCtl = new OrbitControls(microCam, canvas);
   Object.assign(microCtl, { enableDamping: true, dampingFactor: 0.09, minDistance: 10, maxDistance: 70, enabled: false });
 
@@ -120,7 +126,7 @@ function start3D() {
     for (const c of [camera, microCam]) { c.aspect = w / h; c.setViewOffset(w, h, 0, footer() / 2, w, h); }
     if (ui.tour) return;
     if (inside) placeMicro();
-    else if (!tween && VIEWS[ui.view]?.get) { const p = pose(ui.view); camera.position.copy(p.pos); controls.target.copy(p.at); }
+    else if (VIEWS[ui.view]?.get) { const p = pose(ui.view); if (tween) { tween.pos = p.pos; tween.at = p.at; } else { camera.position.copy(p.pos); controls.target.copy(p.at); } }
   }
   new ResizeObserver(resize).observe(stage);
   resize(); setInside(false);
@@ -190,8 +196,32 @@ function start3D() {
     frames = slow = 0;
   }
 
+  // Smoke, haze and flame keep coming for as long as the fault lasts
+  let emit = 0;
+  const every = (rate, dt, k) => Math.floor((emit + k) * rate) !== Math.floor((emit + k - dt) * rate);
+  function faultEffects(dt, r) {
+    const f = s.f; emit += dt;
+    if (s.running) {
+      if (f.leak && s.h2 > 0 && !f.flame && every(16, dt, 0)) fx.haze(lab.placeOf('leak', s), Math.min(1, f.air / 6));
+      if (f.flame && every(40, dt, 0)) fx.flame(lab.placeOf('leak', s));
+      if (f.deadCell && r.out.i > 0.5 && every(9, dt, 0.03)) fx.smoke(lab.placeOf('electrolyser', s));
+      if (f.short && f.limit > 3 && every(3, dt, 0.05)) fx.smoke(lab.placeOf('short', s), false);
+      if (r.cellTemp > 65 && every(4, dt, 0.07)) fx.smoke(lab.placeOf(activeCell(), s), false);
+    }
+    fx.update(dt);
+  }
+
   return {
     go, focus,
+    faults: {
+      clear: () => fx.clear(),
+      show(e) {
+        if (e.type === 'spark') fx.spark(lab.placeOf(s.f.short || !(s.exp === 1 || s.exp === 4 || s.exp === 5) ? 'short' : 'leak', s));
+        if (e.type === 'bang') fx.bang(lab.placeOf(e.big ? 'tank' : 'leak', s), e.size, e.big);
+        if (e.type === 'burn') { const at = lab.placeOf(e.part, s); fx.spark(at, 24); for (let k = 0; k < 12; k++) fx.smoke(at); }
+        if (e.type === 'trip') fx.smoke(lab.placeOf('supply', s), false);
+      },
+    },
     /* The tour places the camera itself, for one exact second at a time */
     tour: {
       begin() { clearTimeout(timer); tween = null; $('veil').classList.remove('on'); controls.enabled = microCtl.enabled = false; resize(); },
@@ -230,8 +260,12 @@ function start3D() {
         if (tween.k === 1) tween = null;
       }
       controls.update();
+      faultEffects(dt, r);
+      const j = calm ? 0 : fx.shake * 0.55, kick = new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j);
+      if (j > 0.005) camera.position.add(kick);
       lab.update(dt, sim, r, camera.position.y < -1 ? { ...ui, labels: false } : ui); // labels would float over the underside
       renderer.render(lab.scene, camera); labTags.render(lab.scene, camera);
+      if (j > 0.005) camera.position.sub(kick);
     },
   };
 }
@@ -240,7 +274,7 @@ function no3D(error) {
   console.warn('3D view is off:', error);
   three = null;
   $('no3d').hidden = false; $('view').hidden = true; document.querySelector('.tools').hidden = true;
-  $('tourStart').hidden = true;
+  document.querySelector('.corner').hidden = true;
   document.querySelectorAll('.tags').forEach((t) => t.remove());
 }
 
@@ -274,7 +308,13 @@ function syncInputs() {
   press($('source'), s.source); press($('fcLoad'), s.fcLoad); press($('duration'), s.duration); press($('speed'), s.speed); press($('views'), ui.view);
   $('run').textContent = s.run ? 'Stop run' : 'Start run';
   $('sweep').textContent = ui.sweep ? 'Stop' : 'Measure curve';
-  $('sweep').disabled = $('point').disabled = s.exp === 5 && s.fcLoad === 'fan';
+  const f = s.f, faulty = sim.readings().faulty;
+  $('sweep').disabled = $('point').disabled = s.exp === 5 && s.fcLoad === 'fan'; if (faulty) $('point').disabled = true;
+  for (const [id, on] of [['fShort', f.short], ['fSwap', f.swap], ['fLeak', f.leak]]) { $(id).setAttribute('aria-pressed', String(on)); $(id).disabled = f.burst; }
+  $('fShort').textContent = f.short ? 'Remove the wire' : 'Short circuit'; $('fSwap').textContent = f.swap ? 'Leads swapped' : 'Swap the leads'; $('fLeak').textContent = f.leak ? 'Tighten H₂ hose' : 'Loosen H₂ hose';
+  if (s.source === 'solar') $('fSwap').disabled = true;
+  $('repair').hidden = !faulty && !f.wearCell && !f.wearFc; $('noise').setAttribute('aria-pressed', String(noise.on));
+  $('faultHint').textContent = s.exp === 2 ? 'Bridge the solar module’s sockets, and see why it survives.' : s.exp === 5 ? 'Loosen the hose, wait a few seconds, then make a spark.' : s.exp === 3 ? 'Raise the voltage above 2.0 V, or try a fault below.' : s.exp === 4 ? 'The supply is on only during a run, so start one first.' : 'Raise the voltage above 2.0 V, or try a fault below. A hydrogen leak needs a fuller tank before it can ignite.';
 }
 const slide = (id, fn) => $(id).addEventListener('input', (e) => { stopSweep(); fn(+e.target.value); syncInputs(); readout(); });
 slide('volts', (v) => { s.dcVolts = v; });
@@ -289,9 +329,9 @@ $('fan').addEventListener('change', (e) => { s.fan = e.target.checked; });
 $('labels').onclick = () => { ui.labels = !ui.labels; syncInputs(); };
 $('flow').onclick = () => { ui.flow = !ui.flow; syncInputs(); };
 $('play').onclick = () => { s.running = !s.running; syncInputs(); };
-$('reset').onclick = () => { stopSweep(); sim.reset(); syncInputs(); readout(); };
+$('reset').onclick = () => { stopSweep(); mend(true); syncInputs(); readout(); };
 onPick($('speed'), (v) => { s.speed = +v; syncInputs(); });
-onPick($('source'), (v) => { s.source = v; syncInputs(); readout(); if (ui.view === 'iso') three?.refit(); });
+onPick($('source'), (v) => { mend(); s.source = v; syncInputs(); readout(); if (ui.view === 'iso') three?.refit(); });
 onPick($('fcLoad'), (v) => { stopSweep(); s.fcLoad = v; syncInputs(); readout(); });
 onPick($('duration'), (v) => { s.duration = +v; syncInputs(); });
 onPick($('views'), (v) => { ui.part = null; showCard(); show(v); });
@@ -299,7 +339,7 @@ onPick($('tabs'), (v) => openExp(+v));
 
 /* Automatic measurements */
 function startSweep() {
-  stopSweep(); s.running = true; if (s.exp === 5) sim.reset();
+  stopSweep(); mend(); s.running = true; if (s.exp === 5) sim.reset();
   sim.clearSeries(); ui.sweep = { plan: sim.sweepPlan(), k: 0, wait: 0 }; syncInputs();
 }
 function stopSweep() { if (ui.sweep) { ui.sweep = null; syncInputs(); } }
@@ -310,7 +350,7 @@ function runSweep(dt) {
   if (w.k === w.plan.length) { ui.sweep = null; if (s.exp === 5) s.load = 0.4; if (s.exp === 2) s.load = 0.396; if (s.exp === 3) s.dcVolts = 1.85; syncInputs(); readout(); return; }
   Object.assign(s, w.plan[w.k++]); w.wait = calm ? 0.02 : 0.32; syncInputs(); readout();
 }
-function startRun() { sim.startRun(); s.speed = 15; syncInputs(); }
+function startRun() { mend(); sim.startRun(); s.speed = 15; syncInputs(); }
 $('sweep').onclick = () => (ui.sweep ? stopSweep() : startSweep());
 $('point').onclick = () => { stopSweep(); sim.addPoint(); readout(); };
 $('run').onclick = () => { if (s.run) sim.reset(); else startRun(); syncInputs(); readout(); };
@@ -327,6 +367,92 @@ $('csv').onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
+/* ---------- Faults ---------- */
+const noise = createFaultSound();
+let cardIn = 0; // seconds until the message appears, so it doesn't cover what just happened
+function closeIncident() { ui.incident = null; cardIn = 0; $('incident').hidden = true; }
+// Puts the kit back in working order. After an explosion, or when asked, it also refills the tanks.
+function mend(refill = false) {
+  if (refill || s.f.burst || s.f.mix > 0) sim.reset(); else sim.repair();
+  closeIncident(); three?.faults.clear(); noise.hiss(false);
+}
+function incident(key, repairable = true, wait = 0.9) {
+  const [title, what, fix] = INCIDENTS[key]; ui.incident = key;
+  $('incidentTitle').textContent = title; $('incidentWhat').textContent = what; $('incidentFix').textContent = fix;
+  $('incidentRepair').textContent = repairable ? 'Repair the kit' : 'Remove the wire'; $('incident').hidden = true; cardIn = wait;
+}
+let alarmAt = 0;
+function runFaults(dt) {
+  for (const e of s.events.splice(0)) {
+    if (e.type === 'bang' && (ui.view === 'inside' || ui.isolate || e.big)) { ui.part = null; showCard(); show('bang'); }
+    three?.faults.show(e);
+    if (e.type === 'spark') noise.spark();
+    if (e.type === 'bang') { noise.bang(e.size, e.big); incident(e.why === 'mix' ? 'mix' : e.big ? 'leak' : 'pop', true, e.big ? 2.6 : 1.8); }
+    if (e.type === 'burn') { noise.burn(); if (ui.view === 'iso') show('short'); incident(e.why, true, 1.8); }
+    if (e.type === 'trip') { noise.trip(); if (e.why === 'short' || ui.incident === null) incident(e.why, e.why !== 'short'); }
+    syncInputs();
+  }
+  if (ui.incident && cardIn > 0 && (cardIn -= dt) <= 0) $('incident').hidden = false;
+  noise.hiss(s.running && s.f.leak && s.h2 > 0);
+  if (s.running && s.f.air >= M.LFL && (alarmAt -= dt) < 0) { alarmAt = 1.6; noise.alarm(); }
+}
+function fault(name, view) {
+  stopSweep(); noise.wake(); s.running = true; s.speed = 1; closeIncident();
+  sim.toggleFault(name); if (s.f[name]) { ui.part = null; showCard(); show(view); }
+  syncInputs(); readout();
+}
+$('fShort').onclick = () => fault('short', 'short');
+$('fSwap').onclick = () => fault('swap', 'wires');
+$('fLeak').onclick = () => fault('leak', 'leak');
+$('fSpark').onclick = () => { noise.wake(); if (ui.view === 'inside' || ui.isolate) show('iso'); sim.spark(); };
+$('repair').onclick = () => { mend(); syncInputs(); readout(); };
+$('incidentRepair').onclick = () => { if (ui.incident === 'short') { closeIncident(); if (s.f.short) sim.toggleFault('short'); } else mend(); if (['bang', 'leak', 'short', 'wires'].includes(ui.view)) show('iso'); syncInputs(); readout(); };
+$('incidentClose').onclick = closeIncident;
+$('noise').onclick = () => { noise.on = !noise.on; syncInputs(); };
+function warning(r) {
+  const f = s.f, left = Math.max(1, Math.ceil(M.TRIP_AFTER - f.limit));
+  if (ui.incident) return '';
+  if (f.burst) return 'The tank is broken. Repair the kit to continue.';
+  if (f.flame) return 'Hydrogen is burning at the loose hose. Tighten it to put the flame out.';
+  if (r.flammable) return `Hydrogen in the air has reached ${f.air.toFixed(1)}%. Any spark can ignite it.`;
+  if (f.tripped) return f.short ? 'The supply has switched off. Remove the wire to restart it.' : 'The supply has switched off. Repair the kit to continue.';
+  if (f.short && r.limited) return `Short circuit. The supply is at its 3 A limit and will switch off in ${left} s.`;
+  if (f.deadCell) return 'The electrolyser has burned through. Repair the kit to continue.';
+  if (f.deadFc && (s.exp === 5 || s.fan)) return 'The fuel cell has failed. Repair the kit to continue.';
+  if (f.short && s.exp === 2) return 'Short circuit, but no harm done. A solar module can’t give more than about 0.35 A.';
+  if (f.short && s.source === 'solar') return 'Short circuit. No current reaches the electrolyser, but the solar module is safe.';
+  if (f.short && s.exp === 5 && r.fc.i) return `Short circuit. The fuel cell is at ${r.cellTemp.toFixed(0)} °C and ${f.fcHeat + s.temp > 70 ? 'drying out' : 'heating up'}.`;
+  if (f.swap && r.cell.i < -0.05) return 'The leads are swapped. Hydrogen and oxygen are mixing in the tanks.';
+  if (r.overVolt) return `Above the 2.0 V limit. The membrane is ${Math.round(f.wearCell * 100)}% worn.`;
+  if (f.leak && s.h2 > 0) return 'The hydrogen hose is loose, and gas is escaping.';
+  if (r.full) return 'The hydrogen tank is full. Extra gas bubbles away.';
+  if ((s.exp === 5 || s.fan) && !r.hasGas) return s.exp === 5 ? 'The tanks are empty. Press Reset to refill them.' : 'The tanks are empty, so the fan has stopped.';
+  return '';
+}
+
+/* ---------- Full screen ---------- */
+// "View" hides everything but the 3D view, "site" keeps the panel. Phones and embeds that don't
+// allow real full screen still get the enlarged 3D view.
+const root = document.documentElement, native = () => document.fullscreenElement ?? document.webkitFullscreenElement;
+const canFull = document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? false;
+let viewOwns = false; // the 3D view turned real full screen on, so it also turns it off
+const enter = async () => { try { await (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root); return true; } catch { return false; } };
+const leave = () => { if (native()) (document.exitFullscreen ?? document.webkitExitFullscreen).call(document); };
+const wide = () => document.body.classList.contains('wide');
+function syncFull() {
+  $('fullView').setAttribute('aria-pressed', String(wide())); $('fullView').querySelector('span').textContent = wide() ? 'Exit full screen' : 'Full screen'; $('fullView').title = wide() ? 'Exit full screen' : 'Full screen 3D view';
+  const on = !!native() && !wide(); $('fullSite').setAttribute('aria-pressed', String(on)); $('fullSite').ariaLabel = $('fullSite').title = on ? 'Exit full screen' : 'Full screen website';
+}
+async function setWide(on) {
+  document.body.classList.toggle('wide', on);
+  if (on && canFull && !native()) viewOwns = await enter(); else if (!on && viewOwns) { viewOwns = false; leave(); }
+  syncFull(); setTimeout(() => three?.refit(), 60);
+}
+$('fullView').onclick = () => setWide(!wide());
+$('fullSite').hidden = !canFull;
+$('fullSite').onclick = async () => { if (native()) leave(); else await enter(); syncFull(); };
+for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => { if (!native() && viewOwns) { viewOwns = false; document.body.classList.remove('wide'); setTimeout(() => three?.refit(), 60); } syncFull(); });
+
 /* ---------- Experiments, guide and part card ---------- */
 function show(view) {
   ui.view = view;
@@ -341,7 +467,7 @@ function showCard() {
   $('next').textContent = part ? 'Back to the guide' : ui.step === steps().length - 1 ? 'Start again' : 'Next';
 }
 function goStep(k) {
-  stopSweep(); if (s.run) sim.reset();
+  stopSweep(); mend(!!s.run);
   ui.part = null; ui.step = (k + steps().length) % steps().length;
   const step = steps()[ui.step];
   s.speed = 1; Object.assign(s, step.set);
@@ -357,7 +483,7 @@ function layoutFor(n) {
   $('plotKind').hidden = !kinds; buttons($('plotKind'), kinds ? [['a', kinds[0]], ['b', kinds[1]]] : []); press($('plotKind'), 'a');
 }
 function openExp(n) {
-  stopSweep(); sim.setExp(n); layoutFor(n);
+  stopSweep(); mend(); sim.setExp(n); layoutFor(n);
   document.querySelector('aside').scrollTop = 0;
   if (location.hash !== `#exp-${n}`) history.replaceState(null, '', `#exp-${n}`);
   goStep(0);
@@ -419,8 +545,11 @@ function readout() {
   setHTML($('thead'), row('th', s.exp === 4 ? ['Voltage', 'Time', 'Faraday', 'Energy'] : ['Voltage (V)', 'Current (A)', 'Power (W)']));
   setHTML($('tbody'), pts.map((d) => row('td', s.exp === 4 ? [`${d.v.toFixed(2)} V`, `${d.t.toFixed(0)} s`, pct(d.faraday), pct(d.energy)] : [d.v.toFixed(3), d.i.toFixed(3), d.p.toFixed(3)])).join(''));
   const spec = plotSpec(r); $('plotTitle').textContent = spec.title; chart.show(spec);
-  const dry = (s.exp === 5 || s.fan) && !r.hasGas;
-  const warn = r.overVolt ? 'Above the 2.0 V limit. A real cell would be damaged.' : r.full ? 'The hydrogen tank is full. Extra gas bubbles away.' : dry ? (s.exp === 5 ? 'The tanks are empty. Press Reset to refill them.' : 'The tanks are empty, so the fan has stopped.') : '';
+  const cellName = s.exp === 5 ? 'Fuel cell' : 'Electrolyser', hot = r.cellTemp > 60;
+  $('health').hidden = s.exp === 2;
+  setHTML($('health'), [[`${cellName} temperature`, `${r.cellTemp.toFixed(0)} °C`, hot], [`${cellName} wear`, `${Math.round(r.wear * 100)}%`, r.wear > 0.5], ...(s.exp === 3 ? [] : [['Hydrogen in the air', `${s.f.air < 0.05 ? '0' : s.f.air.toFixed(1)}%${r.flammable ? ', can ignite' : ''}`, r.flammable]])].map(([a, b, bad]) => `<dt>${a}</dt><dd${bad ? ' class="bad"' : ''}>${b}</dd>`).join(''));
+  if ($('repair').hidden === (r.faulty || r.wear > 0)) syncInputs();
+  const warn = ui.tour ? '' : warning(r);
   $('alert').hidden = !warn; if ($('alert').textContent !== warn) $('alert').textContent = warn;
   if (($('run').textContent === 'Stop run') !== !!s.run) syncInputs();
 }
@@ -459,7 +588,7 @@ function drawTour(t) {
 const setTourPlaying = (on) => { tourPlaying = on; if (on) sound?.play(tourTime); else sound?.pause(); $('tourPlay').textContent = on ? 'Pause' : tourTime >= DURATION ? 'Replay' : 'Play'; };
 function startTour() {
   if (!three) return;
-  stopSweep(); before = s.exp; sim.reset(); s.log = []; ui.tour = true; ui.part = null; tour.forget();
+  stopSweep(); before = s.exp; mend(true); s.log = []; ui.tour = true; ui.part = null; tour.forget();
   document.body.classList.add('touring'); $('tour').hidden = false; $('tourStart').hidden = true;
   three.tour.begin(); drawTour(0); setTourPlaying(true); if (!film) $('tourPlay').focus({ preventScroll: true });
 }
@@ -479,9 +608,9 @@ $('tourBar').addEventListener('input', (e) => seekTour(+e.target.value));
 for (const [k, id] of ['tourVoice', 'tourSound'].entries()) $(id).onclick = () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', String(on)); sound.mute(k, !on); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && ui.tour && tourPlaying) setTourPlaying(false); });
 onPick($('tourStops'), (k) => { seekTour(CHAPTERS[+k].start + (+k ? 0.001 : 0)); setTourPlaying(true); });
-addEventListener('keydown', (e) => { if (ui.tour && e.key === 'Escape') stopTour(); });
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (ui.incident) closeIncident(); else if (wide() && !native()) setWide(false); else if (ui.tour) stopTour(); });
 // Using any control in the panel or the tabs hands the kit back to the person.
-for (const el of [document.querySelector('aside'), document.querySelector('header')]) el.addEventListener('pointerdown', (e) => { if (ui.tour && e.target.closest('button, input, label, summary')) stopTour(); }, { capture: true });
+for (const el of [document.querySelector('aside'), document.querySelector('header')]) el.addEventListener('pointerdown', (e) => { if (ui.tour && e.target.closest('button, input, label, summary') && !e.target.closest('#fullSite')) stopTour(); }, { capture: true });
 
 /* ---------- Start ---------- */
 const fromHash = () => +(/^#exp-([1-5])$/.exec(location.hash)?.[1] ?? 1);
@@ -513,6 +642,7 @@ function tick(now) {
   }
   runSweep(dt);
   if (s.running) sim.step(dt * s.speed);
+  runFaults(dt);
   sinceUi += dt;
   if (sinceUi > 0.12) { sinceUi = 0; readout(); }
   if (three) { try { three.render(dt, sim.readings()); } catch (e) { no3D(e); } }

@@ -393,11 +393,12 @@ export function createLab() {
 
   function drawInstruments(s, r) {
     if (supply.visible) {
-      const on = s.exp !== 4 || !!s.run, v = r.cell.v, i = r.cell.i, red = r.overVolt, col = red ? '#ff4a35' : '#ff6a4d';
-      psu.draw(`${v.toFixed(2)}${i.toFixed(3)}${on}${red}${s.dcVolts}`, (g) => {
+      const on = s.exp !== 4 || !!s.run, v = r.out.v, i = r.out.i, red = r.overVolt, off = s.f.tripped || s.f.burst, note = off ? 'OFF' : r.limited ? 'LIMIT' : '', col = red ? '#ff4a35' : '#ff6a4d';
+      psu.draw(`${v.toFixed(2)}${i.toFixed(3)}${on}${red}${s.dcVolts}${note}`, (g) => {
         drawDigits(g, (on ? v : s.dcVolts).toFixed(2), 40, 36, 130, on ? col : '#7a3a30');
         drawDigits(g, i.toFixed(3), 40, 214, 130, on ? '#59d08a' : '#2f6146');
         g.fillStyle = '#c9ced0'; g.font = '600 62px Archivo, sans-serif'; g.fillText('V', 460, 150); g.fillText('A', 460, 330);
+        if (note) { g.fillStyle = '#ff4a35'; g.font = '600 44px Archivo, sans-serif'; g.fillText(note, 418, 214); }
       });
     }
     if (loadbox.visible) meter.draw(`${r.v.toFixed(3)}${r.i.toFixed(3)}${r.ohm.toFixed(2)}`, (g) => {
@@ -450,7 +451,7 @@ export function createLab() {
   }
   const RED = 0xb5231a, BLACK = 0x1a1c1e;
   const cellOn = (s, r) => (r.cell.i > 0.002 ? 0.04 + 0.2 * Math.min(1, r.cell.i / 1.2) : 0), fcOn = (s, r) => (r.fc.i > 0.002 ? 0.05 + 0.2 * Math.min(1, r.fc.i / 1.2) : 0), sunOn = (s, r) => (r.solar.i > 0.002 ? 0.05 + 0.5 * r.solar.i : 0);
-  const hide = -1, viaDc = (s, r) => (s.exp === 2 || s.exp === 5 || s.source === 'solar' ? hide : cellOn(s, r)), viaSun = (s, r) => (s.exp === 1 && s.source === 'solar' ? cellOn(s, r) : hide);
+  const hide = -1, viaDc = (s, r) => (s.exp === 2 || s.exp === 5 || s.source === 'solar' ? hide : r.out.i > 0.002 ? 0.04 + 0.2 * Math.min(2, r.out.i / 1.2) : 0), viaSun = (s, r) => (s.exp === 1 && s.source === 'solar' ? (r.out.i > 0.002 ? 0.04 + 0.2 * r.out.i : 0) : hide);
   const toBox2 = (s, r) => (s.exp === 2 ? sunOn(s, r) : hide), toBox5 = (s, r) => (s.exp === 5 && s.fcLoad === 'box' ? fcOn(s, r) : hide), toFan = (s, r) => (s.exp === 5 && s.fcLoad === 'box' ? hide : fcOn(s, r));
   // World position of a point on a part, so hoses and leads always meet their ports
   const on = (name, x, y, z, home) => { const { group: g } = parts[name], q = V(x, y, z).multiplyScalar(name === 'electrolyser' || name === 'fuelcell' ? CELL : 1).applyEuler(g.rotation).add(home ?? parts[name].home); return [q.x, q.y, q.z]; };
@@ -481,6 +482,37 @@ export function createLab() {
     const f1 = on('fan', 2.4, HUB, -0.4), f2 = on('fan', 2.4, HUB, 0.4);
     link('fan+', [a, off(a, 0.5, 1.5, 0.7), [-1.6, 2.6, 12.4], [1.6, 0.5, 10.6], [5, 0.45, 7.4], [8, 0.45, 4.4], [11.6, 0.5, 1], [12.4, 2.2, -1.2], off(f1, 0.6, -0.1), f1], 'wire', toFan, RED);
     link('fan-', [f2, off(f2, 0.8, -0.1, 0.1), [12.9, 2, -0.2], [12.1, 0.5, 1.9], [8.4, 0.45, 5.4], [5.4, 0.45, 8.4], [2, 0.5, 11.6], [-1.4, 2.4, 13.2], off(b, 0.4, 1.5, 0.6), b], 'wire', toFan, BLACK); }
+
+  /* ---- faults ---- */
+  // A steel wire across the two sockets of whatever is being shorted
+  const wireAcross = (name, a, b, out) => {
+    const p = V(...a).add(V(...out)), q = V(...b).add(V(...out)), mid = p.clone().lerp(q, 0.5).addScaledVector(V(...out), 1.2).add(V(0, 0.5, 0));
+    const g = new THREE.Group();
+    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(...a), p, mid, q, V(...b)]), 40, 0.12, 10), new THREE.MeshStandardMaterial({ color: 0xc9cdd0, metalness: 1, roughness: 0.28, emissive: 0xff4a12, emissiveIntensity: 0 }));
+    g.visible = false; scene.add(g); scene.updateMatrixWorld(true); parts[name].group.attach(g); return g;
+  };
+  const low = (p) => [p[0], p[1] - 0.45, p[2] + 0.2];
+  const wires = { electrolyser: wireAcross(E, low(jack(E, -1)), low(jack(E, 1)), [0, 0, 0.5]), fuelcell: wireAcross(FC, low(jack(FC, -1)), low(jack(FC, 1)), [0, 0, 0.5]), solar: wireAcross('solar', off(cell1, -0.3), off(cell2, -0.3), [0.5, 0.2, 0]) };
+  const target = (s) => (s.exp === 2 ? 'solar' : s.exp === 5 ? FC : E);
+  const byName = Object.fromEntries(links.map((l) => [l.name, l])), loose = byName['H2 feed'], pivot = V(...gasPort(FC, 1));
+  const paint = (l, c) => l.g.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) o.material.color.setHex(c); });
+  const seen = { swap: false, burst: false, char: '' };
+  const whole = parts.h2tank.group.children.filter((o) => !o.isCSS2DObject).slice(1); // all of the tank but its foot
+  const charred = (c, x) => c.layers.forEach((l, k) => { if (k !== 6) return; l.children[0].material.color.setHex(x ? 0x2a1b10 : 0xb98f52); });
+  function showFaults(s, dt) {
+    const f = s.f, k = f.short ? target(s) : '';
+    for (const [n, g] of Object.entries(wires)) { g.visible = n === k; if (g.visible) { const m = g.children[0].material; m.emissiveIntensity += (Math.min(1, f.limit / 6) * 0.9 - m.emissiveIntensity) * Math.min(1, dt * 3); } }
+    if (f.swap !== seen.swap) { seen.swap = f.swap; paint(byName['dc+'], f.swap ? BLACK : RED); paint(byName['dc-'], f.swap ? RED : BLACK); }
+    for (const n of ['dc+', 'dc-']) byName[n].g.traverse((o) => { if (o.material?.emissive && !o.isInstancedMesh) { o.material.emissive.setHex(0xff3208); o.material.emissiveIntensity = Math.max(0, Math.min(1, (f.limit - 3) / 5)) * 0.25; } });
+    // The loose hose swings away from the tank around its other end
+    const turn = f.burst ? 0.5 : f.leak ? 0.3 : 0; loose.g.rotation.y += (turn - loose.g.rotation.y) * Math.min(1, dt * 8);
+    const p = pivot.clone().applyAxisAngle(X, loose.g.rotation.y); loose.g.position.x = pivot.x - p.x; loose.g.position.z = pivot.z - p.z;
+    if (f.burst !== seen.burst) { seen.burst = f.burst; for (const o of whole) o.visible = !f.burst; }
+    const ch = `${f.deadCell}${f.deadFc}`; if (ch !== seen.char) { seen.char = ch; charred(ely, f.deadCell); charred(fc, f.deadFc); }
+  }
+  // World position where something happens
+  const local = { leak: () => ['h2tank', V(1.1, 3.1, 2.6)], tank: () => ['h2tank', V(0, 3.4, 0)], electrolyser: () => [E, V(0, 5.4, 0)], fuelcell: () => [FC, V(0, 5.4, 0)], supply: () => ['supply', V(0, 7.6, 3)] };
+  const placeOf = (what, s) => { if (what === 'short') { const g = wires[target(s)]; g.updateWorldMatrix(true, false); const q = g.children[0].geometry.attributes.position, m = Math.floor(q.count / 2); return V(q.getX(m), q.getY(m), q.getZ(m)).applyMatrix4(g.matrixWorld); } const [n, p] = local[what](); parts[n].group.updateWorldMatrix(true, false); return p.applyMatrix4(parts[n].group.matrixWorld); };
 
   const live = { explode: 0, spin: 0, supply: 1, loadbox: 0, rig: 0 };
   const toward = (k, on, dt) => { live[k] += ((on ? 1 : 0) - live[k]) * Math.min(1, dt * 7); if (Math.abs(live[k] - (on ? 1 : 0)) < 0.004) live[k] = on ? 1 : 0; };
@@ -516,6 +548,7 @@ export function createLab() {
     bulbMat.color.setRGB(1, 0.94, 0.8).multiplyScalar(0.25 + 0.75 * s.brightness);
 
     drawInstruments(s, r);
+    showFaults(s, dt);
     knobV.rotation.z = 2.3 - s.dcVolts * 2; knobA.rotation.z = -1.1; knobR.rotation.z = 2.3 - s.load * 4.6;
     ely.active.emissive.setHex(r.overVolt ? 0xff2a10 : 0xff8a1f);
     ely.active.emissiveIntensity = r.overVolt ? 1.1 : Math.min(0.06, r.cell.i * 0.06);
@@ -572,7 +605,7 @@ export function createLab() {
     return { at: p.home.clone().addScaledVector(p.away, explode).add(V(x, y, z)), size: size * (1 + (name === 'electrolyser' || name === 'fuelcell' ? explode : 0)) };
   }
   return {
-    scene, parts, links, update,
+    scene, parts, links, update, placeOf,
     // Where a tour callout attaches: a part, one layer of a cell ('fuelcell/2'), the lamp, or the scene itself
     anchor: (p) => { if (p.lamp) return lamp; const [name, k] = (p.on ?? '').split('/'); return k ? { electrolyser: ely, fuelcell: fc }[name].layers[+k] : parts[name]?.group ?? scene; }, focusOf, targets: Object.values(parts).map((p) => p.group), lampTarget: grab,
     lampPlane: { centre: () => PANEL_C.clone().add(rig.position), n: PANEL_N, side: V(0, 0, 1) },

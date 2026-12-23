@@ -24,6 +24,21 @@ The original site also has a **Case R11** tab. It isn't included, because its co
 - **Ribs** looks at the base from underneath. **Inside the cell** shows the molecules.
 - W, A, S, D, Q and E move the camera.
 
+- **Full screen** enlarges the 3D view or the tour. The button in the page header does the same for the whole website. Browsers that don't allow full screen, such as Safari on iPhone, enlarge the 3D view within the page and hide the header button.
+
+## Faults
+
+Mistakes have consequences, and a message explains what happened and how to avoid it. **Repair the kit** or **Reset** puts everything right.
+
+| What you do | What happens |
+| --- | --- |
+| Run the electrolyser above 2.0 V | The membrane wears out, burns through and trips the supply. The higher the voltage, the sooner. |
+| Short-circuit the supply | Sparks, 3 A at almost no voltage, hot leads, and the supply switches off after 8 seconds |
+| Short-circuit the fuel cell | It overheats, dries out and fails |
+| Short-circuit the solar module | Nothing breaks, because it can't give more than about 0.35 A |
+| Swap the leads | The current reverses, and hydrogen and oxygen mix in the tanks. A spark then blows them up. |
+| Loosen the hydrogen hose | Gas builds up around the kit. Above 4% in air a spark ignites it, and a larger pocket breaks the tank. |
+
 ## Guided 3D tour
 
 **Play 3D tour** is a narrated tour of about three and a half minutes with 12 stops. At each stop the camera zooms in, a voice explains the part, callouts point at what it mentions, and the matching control in the panel lights up. You can pause, scrub, jump to a stop, turn **Voice** and **Sound** on or off, or leave at any time.
@@ -48,7 +63,7 @@ The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a free text-to
 ```bash
 npm install
 npm run dev      # local server
-npm test         # physics, tour and lead clearance tests
+npm test         # physics, fault, tour and lead clearance tests
 npm run build    # dist/index.html and dist/audio
 ```
 
@@ -61,12 +76,13 @@ On Vercel, import the repo and keep the detected Vite settings (`npm run build`,
 | `src/sim.js` | Physics for all five experiments, with no graphics code |
 | `src/lab.js` | The 3D kit and instruments |
 | `src/studio.js` | Studio lighting, clear acrylic and textures, all generated in code |
+| `src/effects.js` | Sparks, smoke, flame, the explosion and broken parts |
 | `src/micro.js` | The view inside the cell |
 | `src/main.js` | Camera, controls, measurements and results |
 | `src/chart.js` | Plots |
 | `src/content.js` | Guide steps and part descriptions |
 | `src/tour.js` | The guided 3D tour: stops, narration text, camera moves and callouts |
-| `src/sound.js` | Plays the narration and effects in step with the picture |
+| `src/sound.js` | Plays the narration in step with the picture, and makes the fault sounds |
 | `src/narration.js` | Length of each narrated sentence (generated) |
 | `scripts/tour_audio.py` | Makes the narration and sound effects |
 | `scripts/build-tour.mjs` | Turns the build into a HyperFrames composition |
@@ -81,6 +97,7 @@ These are models, not measurements. Replace the constants in `src/sim.js` if you
 - **Solar curve:** fitted to the published ratings of 2 V, 350 mA and 500 mW.
 - **Fuel cell curve:** fitted to the manual's rating of about 0.6 W at 1.5 A. The 0.93 V open-circuit voltage and 97 mV/decade slope are close to published tests of this kit. It is assumed to turn 95% of the hydrogen into current.
 - **Base:** measured from screenshots of the original simulator, taking the platform as 40 × 30 cm. The exploded positions are measured from two more screenshots: tiles move 5.5 cm sideways and 4.7 cm front to back, equipment lifts 2.1 cm, and clips drop 2.2 cm.
+- **Faults:** the 4% ignition limit for hydrogen in air is a real figure. The 2.0 V and 1.5 A ratings come from the manual. The supply's 3 A limit, how fast parts heat and wear out, how quickly gas leaks and collects, and the size of the explosion are chosen for illustration, and run faster than on a real bench.
 - **Efficiencies:** based on hydrogen's higher heating value, equivalent to 1.481 V.
 
 ## Licenses

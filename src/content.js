@@ -69,3 +69,15 @@ export const PARTS = {
   loadbox: ['Load box', 'A variable resistor with a meter. It shows the voltage, current and resistance.'],
   base: ['Base', 'Four ribbed tiles, 20 × 15 cm each, clipped together from below. Recessed pockets hold the cells and tanks, and two rails run across the right side.'],
 };
+
+// What the page says after something fails: title, what happened, how to avoid it
+export const INCIDENTS = {
+  volts: ['The membrane burned through', 'Above 2.0 V the electrolyser wears out fast. The membrane failed, so current now passes straight through and no gas forms.', 'Keep the supply at or below 2.0 V.'],
+  swap: ['The electrolyser failed', 'Running it backwards ruined the catalyst and the membrane.', 'Check the leads before you switch on: red to red, black to black.'],
+  heat: ['The fuel cell dried out', 'The short circuit drew far more than its 1.5 A rating. The heat dried the membrane, and it cracked.', 'Never bridge the sockets of a fuel cell while it has gas.'],
+  short: ['The DC supply switched off', 'With a wire across the leads, only the supply’s limit held the current back. After a few seconds at 3 A it shut down to protect itself.', 'Remove the wire, and the supply works again.'],
+  burned: ['The DC supply switched off', 'The burned-through cell acts like a short circuit, so the supply reached its 3 A limit and shut down.', 'Repair the kit before you use it again.'],
+  leak: ['The loose hydrogen exploded', 'Enough hydrogen had gathered around the kit for one spark to set it off. The blast broke the tank.', 'Hydrogen can ignite from about 4% in air. Keep hoses tight, air the room, and keep sparks away.'],
+  pop: ['The loose hydrogen ignited', 'A spark set off a small pocket of hydrogen with a loud pop. Gas from the loose hose may keep burning.', 'Hydrogen can ignite from about 4% in air. Tighten the hose first, and never bring a spark near it.'],
+  mix: ['The tanks exploded', 'The reversed leads had filled the tanks with hydrogen and oxygen together. That mixture needs only a tiny spark.', 'Check the leads before you switch on. If the gases may have mixed, let them out safely.'],
+};
