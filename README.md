@@ -1,6 +1,6 @@
 # 3D Hydrogen Simulator
 
-A realistic, interactive 3D solar-hydrogen lab built with three.js. It recreates and extends the [HTK-J101 Simulator](https://htk-j101.netlify.app/), with parts modeled on the H-TEC Junior Basic J101 teaching kit. The base and the position of every part follow the original simulator.
+A realistic, interactive 3D solar-hydrogen lab built with three.js. It recreates and extends the [HTK-J101 Simulator](https://htk-j101.netlify.app/), with parts modeled on the H-TEC Junior Basic J101 teaching kit. The base and the layout follow the original simulator, with a little more space around the solar module so no lead passes through it.
 
 ## Experiments
 
@@ -26,26 +26,30 @@ The original site also has a **Case R11** tab. It isn't included, because its co
 
 ## Guided 3D tour
 
-**Play 3D tour** flies through the kit in 87 seconds, zooming in on each part while the matching control in the panel lights up. You can pause, scrub, jump to a stop or leave at any time.
+**Play 3D tour** is a narrated tour of about three and a half minutes with 12 stops. At each stop the camera zooms in, a voice explains the part, callouts point at what it mentions, and the matching control in the panel lights up. You can pause, scrub, jump to a stop, turn **Voice** and **Sound** on or off, or leave at any time.
 
-The tour is written in `src/tour.js` as a script that can draw any exact second. The site plays it live on its own 3D model. [HyperFrames](https://github.com/heygen-com/hyperframes) uses the same script to make a video:
+The tour is written in `src/tour.js` as a script that can draw any exact second. The site plays it live on its own 3D model. [HyperFrames](https://github.com/heygen-com/hyperframes) uses the same script and sound to make a video:
 
 ```bash
 npm run tour:preview   # open it in HyperFrames Studio
 npm run tour:render    # write tour/tour.mp4 (1280 × 720, 30 fps)
 ```
 
-Rendering needs FFmpeg and Chrome. It is slow without a graphics card. HyperFrames sends anonymous usage data unless you run `npx hyperframes telemetry disable`.
+Rendering needs FFmpeg and Chrome. It can take over an hour without a graphics card. HyperFrames sends anonymous usage data unless you run `npx hyperframes telemetry disable`.
 
 If the browser can't start 3D graphics, the controls, readings and plots still work. On slow devices the view lowers its sharpness, then turns off shadows.
+
+### Changing the narration
+
+The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a free text-to-speech model that runs offline. The sound effects are synthesised in code. After changing a sentence or its timing in `src/tour.js`, run `scripts/tour_audio.py`; the setup steps are at the top of that file. It writes the two MP3s and the timing in `src/narration.js`, and the tour adjusts to the new length. The website itself only plays the MP3s.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev      # local server
-npm test         # physics tests
-npm run build    # one self-contained dist/index.html
+npm test         # physics, tour and lead clearance tests
+npm run build    # dist/index.html and dist/audio
 ```
 
 On Vercel, import the repo and keep the detected Vite settings (`npm run build`, output `dist`). No environment variables are needed.
@@ -61,7 +65,10 @@ On Vercel, import the repo and keep the detected Vite settings (`npm run build`,
 | `src/main.js` | Camera, controls, measurements and results |
 | `src/chart.js` | Plots |
 | `src/content.js` | Guide steps and part descriptions |
-| `src/tour.js` | The guided 3D tour: stops, camera moves and captions |
+| `src/tour.js` | The guided 3D tour: stops, narration text, camera moves and callouts |
+| `src/sound.js` | Plays the narration and effects in step with the picture |
+| `src/narration.js` | Length of each narrated sentence (generated) |
+| `scripts/tour_audio.py` | Makes the narration and sound effects |
 | `scripts/build-tour.mjs` | Turns the build into a HyperFrames composition |
 
 ## Where the numbers come from
@@ -78,4 +85,4 @@ These are models, not measurements. Replace the constants in `src/sim.js` if you
 
 ## Licenses
 
-Everything it uses is free and open source: three.js and Vite (MIT), the Archivo fonts (SIL Open Font License), and HyperFrames (Apache 2.0) for the optional video. There are no paid services, API keys or downloaded 3D models.
+Everything it uses is free and open source: three.js and Vite (MIT), the Archivo fonts (SIL Open Font License), and Kokoro (Apache 2.0) for the narration, and HyperFrames (Apache 2.0) for the optional video. There are no paid services, API keys or downloaded 3D models.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAPTERS, DURATION, cameraAt, chapterAt } from '../src/tour.js';
+import { SPEECH } from '../src/narration.js';
 
 test('every second of the tour has a valid camera', () => {
   for (let t = 0; t < DURATION; t += 0.05) {
@@ -20,4 +21,13 @@ test('the camera never jumps between stops, except across a fade', () => {
 test('chapters follow each other without gaps', () => {
   assert.equal(chapterAt(0), 0); assert.equal(chapterAt(DURATION), CHAPTERS.length - 1);
   CHAPTERS.forEach((c, k) => assert.equal(chapterAt(c.start), k));
+});
+test('the recorded narration matches the script', () => {
+  for (const c of CHAPTERS) assert.deepEqual(SPEECH[c.id]?.map(([text]) => text), c.say, `${c.id}: run scripts/tour_audio.py`);
+});
+test('sentences and callouts stay inside their chapter, and never overlap', () => {
+  for (const c of CHAPTERS) {
+    c.lines.forEach((l, k) => { assert.ok(l.b > l.a && l.b < c.d, c.id); if (k) assert.ok(l.a > c.lines[k - 1].b, c.id); });
+    for (const p of c.pins) assert.ok(p.a >= 0 && p.b > p.a + 0.8 && p.b <= c.d, `${c.id}: ${p.text}`);
+  }
 });

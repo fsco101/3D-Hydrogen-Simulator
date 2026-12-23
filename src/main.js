@@ -5,7 +5,7 @@ import '@fontsource/archivo-narrow/latin-600.css';
 import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as M from './sim.js';
 import { createLab } from './lab.js';
 import { createMicro } from './micro.js';
@@ -14,6 +14,7 @@ import { createChart, niceMax } from './chart.js';
 import { EXPERIMENTS, PARTS } from './content.js';
 import { INK } from './colors.js';
 import { createTour, CHAPTERS, DURATION } from './tour.js';
+import { createSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -29,7 +30,7 @@ let three = null;
 /* ---------- 3D view ---------- */
 // at: what the camera looks at, dir: where it sits, w/h: how many cm must fit
 const VIEWS = {
-  iso: { label: 'Iso', get: () => (s.exp === 2 ? { at: [-3, -0.5, 5.5], dir: [-0.2, 0.72, 1], w: 54, h: 42 } : lit() ? { at: [-3, 1.2, 1], dir: [-0.3, 0.58, 1], w: 53, h: 33 } : s.exp === 5 ? { at: [0, 0.4, 3], dir: [-0.16, 0.66, 1], w: 46, h: 33 } : { at: [-6.5, 0.4, 0], dir: [-0.14, 0.62, 1], w: 66, h: 34 }) },
+  iso: { label: 'Iso', get: () => (s.exp === 2 ? { at: [-3, -0.5, 5.5], dir: [-0.2, 0.72, 1], w: 54, h: 42 } : lit() ? { at: [-3, 1.2, 1], dir: [-0.3, 0.58, 1], w: 53, h: 33 } : s.exp === 5 ? { at: [0, 0.4, 3], dir: [-0.16, 0.66, 1], w: 46, h: 33 } : { at: [-7.5, 0.4, 0], dir: [-0.14, 0.62, 1], w: 69, h: 34 }) },
   top: { label: 'Top', get: () => ({ at: [lit() || s.exp === 5 ? 0 : -8, 0, s.exp === 5 || s.exp === 2 ? 5 : 0], dir: [0, 1, 0.02], w: lit() || s.exp === 5 ? 46 : 60, h: 42 }) },
   tanks: { label: 'Collectors', get: () => ({ at: [-7.5, 4, 4.4], dir: [0.16, 0.92, 1], w: 16, h: 13.5 }) },
   fan: { label: 'Output', get: () => ({ at: [8.6, 3.4, -1.1], dir: [-0.8, 0.42, 0.9], w: 13, h: 10 }) },
@@ -38,7 +39,7 @@ const VIEWS = {
   cell: { label: 'Cell parts', explode: 1, isolate: true, get: () => ({ at: s.exp === 5 ? [-5, 2.2, 10.4] : [-8, 2.2, -3.2], dir: [-0.55, 0.42, 0.9], w: 16, h: 9.5 }) },
   inside: { label: 'Inside the cell' },
   electrolyser: { get: () => ({ at: [-7.7, 2.9, -2.4], dir: [0.04, 0.72, 1], w: 18, h: 13.5 }) },
-  solar: { get: () => ({ at: [-16.5, 3.6, -7], dir: [-0.62, 0.5, 1], w: 29, h: 22 }) },
+  solar: { get: () => ({ at: [-17, 3.6, -8.4], dir: [-0.62, 0.5, 1], w: 29, h: 22 }) },
   loadbox: { get: () => (s.exp === 5 ? { at: [-3, 0.2, 17], dir: [0.06, 0.72, 1], w: 21, h: 19 } : { at: [-14.5, 0.4, 12.5], dir: [0.06, 0.72, 1], w: 26, h: 25 }) },
 };
 
@@ -65,7 +66,8 @@ function start3D() {
 
   const tools = document.querySelector('.tools');
   const footer = () => (ui.tour ? $('tour') : tools).offsetHeight + 12;
-  let inside = false, tween = null, timer = 0;
+  let inside = false, tween = null, timer = 0, pins = [], pinsFor = -1;
+  const clearPins = () => { for (const q of pins) { q.o.removeFromParent(); q.el.remove(); } pins = []; pinsFor = -1; };
   const frame = (cam, at, dir, w, h) => {
     const t = Math.tan((cam.fov * Math.PI) / 360);
     const room = 1 - Math.min(0.45, footer() / (stage.clientHeight || 1)); // clear of the buttons or the tour caption
@@ -193,7 +195,12 @@ function start3D() {
     /* The tour places the camera itself, for one exact second at a time */
     tour: {
       begin() { clearTimeout(timer); tween = null; $('veil').classList.remove('on'); controls.enabled = microCtl.enabled = false; resize(); },
-      end() { $('veil').style.opacity = ''; setInside(false); resize(); },
+      end() { $('veil').style.opacity = ''; clearPins(); setInside(false); resize(); },
+      // Callouts on the model. They belong to one chapter and are attached to the part they name.
+      pins(c, k, show, r) {
+        if (pinsFor !== k) { clearPins(); pinsFor = k; pins = c.pins.map((p) => { const el = document.createElement('div'); el.className = `pin ${p.side ?? 'up'}`; const b = el.appendChild(document.createElement('b')), o = new CSS2DObject(el); o.position.set(...p.at); lab.anchor(p).add(o); return { p, el, b, o }; }); }
+        for (const { p, el, b, o } of pins) { const x = show(p); o.visible = x > 0; b.style.opacity = x; el.style.setProperty('--x', x); if (x) { const text = typeof p.text === 'function' ? p.text(s, r) : p.text; if (b.textContent !== text) b.textContent = text; } }
+      },
       camera({ at, dir, w, h }, within) {
         if (within !== inside) { setInside(within); controls.enabled = microCtl.enabled = false; }
         isolate();
@@ -420,17 +427,23 @@ function readout() {
 
 /* ---------- Guided 3D tour ---------- */
 const clockText = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-let tourTime = 0, tourPlaying = false, before = 1;
+let tourTime = 0, tourPlaying = false, before = 1, shownLine = '';
+const sound = film ? null : createSound(['audio/voice.mp3', 'audio/effects.mp3']);
 const tour = createTour({
   s, ui,
   camera: (c, inside) => three.tour.camera(c, inside), micro: (c) => three.tour.micro(c),
   step: (dt) => three.tour.step(dt, sim.readings()), jump: () => three.tour.settle(sim.readings()),
   veil: (x) => { $('veil').style.opacity = x; },
-  caption: (x) => { $('tourTitle').style.opacity = $('tourText').style.opacity = x; },
+  line(text, x, title) {
+    if (text !== shownLine) $('tourText').textContent = shownLine = text;
+    $('tourText').style.opacity = x; $('tourTitle').style.opacity = title;
+  },
+  pins: (c, k, show) => three.tour.pins(c, k, show, sim.readings()),
   chapter(c, k) {
-    $('tourTitle').textContent = c.title; $('tourText').textContent = c.text;
+    $('tourTitle').textContent = c.title;
     if (film) return;
     [...$('tourStops').children].forEach((b, n) => b.setAttribute('aria-current', String(n === k)));
+    { const list = $('tourStops'), b = list.children[k]; list.scrollTo({ left: b.offsetLeft - list.offsetLeft - 60, behavior: calm ? 'auto' : 'smooth' }); }
     layoutFor(c.exp); syncInputs();
     document.querySelectorAll('.spot').forEach((el) => el.classList.remove('spot'));
     const el = $(c.control), box = el && (el.closest('.nums > div, .gas, #dcBox, #solarBox, #loadBox, #fcLoad, #tabs, .opts') ?? el);
@@ -443,7 +456,7 @@ function drawTour(t) {
   $('tourBar').value = tourTime; $('tourBar').style.setProperty('--done', `${(tourTime / DURATION) * 100}%`);
   $('tourClock').textContent = `${clockText(tourTime)} / ${clockText(DURATION)}`;
 }
-const setTourPlaying = (on) => { tourPlaying = on; $('tourPlay').textContent = on ? 'Pause' : tourTime >= DURATION ? 'Replay' : 'Play'; };
+const setTourPlaying = (on) => { tourPlaying = on; if (on) sound?.play(tourTime); else sound?.pause(); $('tourPlay').textContent = on ? 'Pause' : tourTime >= DURATION ? 'Replay' : 'Play'; };
 function startTour() {
   if (!three) return;
   stopSweep(); before = s.exp; sim.reset(); s.log = []; ui.tour = true; ui.part = null; tour.forget();
@@ -451,7 +464,7 @@ function startTour() {
   three.tour.begin(); drawTour(0); setTourPlaying(true); if (!film) $('tourPlay').focus({ preventScroll: true });
 }
 function stopTour() {
-  ui.tour = false; ui.labels = true; tourPlaying = false;
+  ui.tour = false; ui.labels = true; tourPlaying = false; sound?.pause();
   document.body.classList.remove('touring'); $('tour').hidden = true; $('tourStart').hidden = false;
   document.querySelectorAll('.spot').forEach((el) => el.classList.remove('spot'));
   three?.tour.end(); openExp(before);
@@ -463,6 +476,8 @@ $('tourStart').onclick = startTour;
 $('tourClose').onclick = stopTour;
 $('tourPlay').onclick = () => { if (!tourPlaying && tourTime >= DURATION) seekTour(0); setTourPlaying(!tourPlaying); };
 $('tourBar').addEventListener('input', (e) => seekTour(+e.target.value));
+for (const [k, id] of ['tourVoice', 'tourSound'].entries()) $(id).onclick = () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', String(on)); sound.mute(k, !on); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && ui.tour && tourPlaying) setTourPlaying(false); });
 onPick($('tourStops'), (k) => { seekTour(CHAPTERS[+k].start + (+k ? 0.001 : 0)); setTourPlaying(true); });
 addEventListener('keydown', (e) => { if (ui.tour && e.key === 'Escape') stopTour(); });
 // Using any control in the panel or the tabs hands the kit back to the person.
@@ -491,7 +506,7 @@ function tick(now) {
   last = now;
   if (ui.tour) {
     try {
-      if (tourPlaying) { drawTour(tourTime + dt); three.tour.speed(dt); if (tourTime >= DURATION) setTourPlaying(false); }
+      if (tourPlaying) { drawTour(sound.follow(tourTime, dt)); three.tour.speed(dt); if (tourTime >= DURATION) setTourPlaying(false); }
       if ((sinceUi += dt) > 0.12) { sinceUi = 0; readout(); syncInputs(); }
     } catch (e) { stopTour(); no3D(e); }
     return;

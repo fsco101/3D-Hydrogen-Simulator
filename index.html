@@ -27,10 +27,14 @@
     <div id="no3d" hidden><h2>3D view unavailable</h2><p>This browser could not start 3D graphics. The controls, readings and plots still work.</p></div>
     <button id="tourStart" type="button">Play 3D tour</button>
     <div id="tour" hidden>
-      <div class="cap"><h2 id="tourTitle"></h2><p id="tourText"></p></div>
+      <div class="cap">
+        <h2 id="tourTitle"></h2>
+        <div class="seg"><button id="tourVoice" type="button" aria-pressed="true">Voice</button><button id="tourSound" type="button" aria-pressed="true">Sound</button></div>
+        <p id="tourText"></p>
+      </div>
       <div class="deck">
         <button id="tourPlay" type="button">Pause</button>
-        <input id="tourBar" type="range" min="0" max="87" step="0.05" value="0" aria-label="Position in the tour">
+        <input id="tourBar" type="range" min="0" max="212" step="0.05" value="0" aria-label="Position in the tour">
         <span id="tourClock"></span>
         <button id="tourClose" type="button">Exit tour</button>
       </div>

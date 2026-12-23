@@ -17,7 +17,8 @@ const TANK_IN = 3.2, MM = 1 / (TANK_IN * TANK_IN); // cm of height per mL
 const GAS_TOP = 3.5, UPPER_FLOOR = 3.85, TANK_H = 9.4;
 const TILT = (50 * Math.PI) / 180; // solar module leans back 50 degrees
 const PANEL_N = V(-Math.sin(TILT), Math.cos(TILT), 0);
-const PANEL_C = V(-15.3, 3.45, -8.3);
+const PANEL_C = V(-16.4, 3.2, -10.1); // set back so the leads have a clear path in front of it
+const PANEL_W = 8.2, PANEL_H = 7.6;
 const LAMP_R = 11.5, RAIL_R = 13;
 // Where the parts stand on the platform, measured from the original simulator
 const SPOT = { ely: [-8, -3.2], fc: [-5.05, 10.45], h2: [-3.9, 3.05], o2: [-11.6, 5.55], fan: [8.75, -0.4] };
@@ -149,12 +150,12 @@ export function createLab() {
   const baseShade = contact(48, 38, 0, 0, BENCH); scene.add(baseShade);
 
   /* ---- solar module ---- */
-  const solar = part('solar', V(0, 0, 0), V(0, LIFT, 0), 'Solar module', [-18.5, 7.6, -8.3]);
+  const solar = part('solar', V(0, 0, 0), V(0, LIFT, 0), 'Solar module', [-19, 7.6, -10.1]);
   const panel = new THREE.Group();
   panel.position.copy(PANEL_C);
   panel.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), V(Math.cos(TILT), Math.sin(TILT), 0), PANEL_N)); // x across, y up the slope, z out
   solar.add(panel);
-  add(panel, box(11.6, 8.2, 0.5, 0.12), blackPlastic, 0, 0, -0.27);
+  add(panel, box(PANEL_W, PANEL_H, 0.5, 0.12), blackPlastic, 0, 0, -0.27);
   const cells = new THREE.MeshPhysicalMaterial({
     map: canvasTexture(1400, 1000, (g, w, h) => {
       g.fillStyle = '#07090d'; g.fillRect(0, 0, w, h);
@@ -171,13 +172,13 @@ export function createLab() {
     }),
     roughness: 0.32, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.6,
   });
-  add(panel, new THREE.PlaneGeometry(10.9, 7.5), cells, 0, 0, 0.005).castShadow = false;
-  for (const [w, h, x, y] of [[11.6, 0.34, 0, 3.93], [11.6, 0.34, 0, -3.93], [0.34, 7.6, 5.63, 0], [0.34, 7.6, -5.63, 0]]) add(panel, box(w, h, 0.16, 0.05), blackPlastic, x, y, 0.04);
+  add(panel, new THREE.PlaneGeometry(PANEL_W - 0.7, PANEL_H - 0.7), cells, 0, 0, 0.005).castShadow = false;
+  for (const [w, h, x, y] of [[PANEL_W, 0.34, 0, PANEL_H / 2 - 0.17], [PANEL_W, 0.34, 0, 0.17 - PANEL_H / 2], [0.34, PANEL_H - 0.6, PANEL_W / 2 - 0.17, 0], [0.34, PANEL_H - 0.6, 0.17 - PANEL_W / 2, 0]]) add(panel, box(w, h, 0.16, 0.05), blackPlastic, x, y, 0.04);
   // Wedge-shaped stand with a closed back, as in the original
-  const wedgeShape = new THREE.Shape([[-17.85, 0.08], [-11.85, 0.08], [-11.85, 6.55], [-12.4, 6.55]].map(([a, b]) => new THREE.Vector2(a, b)));
-  add(solar, new THREE.ExtrudeGeometry(wedgeShape, { depth: 10.9, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 }).translate(0, 0, -5.45), plastic(0x3d454f, 0.5), 0, 0, PANEL_C.z);
-  add(solar, box(6.5, 0.16, 11.5, 0.05), shell, -14.8, 0.08, PANEL_C.z);
-  for (const [z, c] of [[1.2, 0xc02418], [-1.2, 0x141617]]) add(solar, cyl(0.28, 0.28, 0.5).rotateZ(Math.PI / 2), plastic(c, 0.35), -11.6, 1, PANEL_C.z + z);
+  const wedgeShape = new THREE.Shape([[-2.25, 0.08], [2.85, 0.08], [2.85, 5.75], [2.5, 5.75]].map(([a, b]) => new THREE.Vector2(a, b)));
+  add(solar, new THREE.ExtrudeGeometry(wedgeShape, { depth: PANEL_W - 0.7, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 }).translate(0, 0, 0.35 - PANEL_W / 2), plastic(0x3d454f, 0.5), PANEL_C.x, 0, PANEL_C.z);
+  add(solar, box(6, 0.16, PANEL_W + 0.1, 0.05), shell, PANEL_C.x + 0.2, 0.08, PANEL_C.z);
+  for (const [z, c] of [[1.2, 0xc02418], [-1.2, 0x141617]]) add(solar, cyl(0.28, 0.28, 0.5).rotateZ(Math.PI / 2), plastic(c, 0.35), PANEL_C.x + 3.1, 1, PANEL_C.z + z);
 
   /* ---- lamp on an arc rail ---- */
   const rig = new THREE.Group();
@@ -247,7 +248,7 @@ export function createLab() {
       add(flow, new THREE.BoxGeometry(3.1, 3.1, 0.03), collectorMat, 0, 0, s * 0.19);
       for (let k = 0; k < 9; k++) add(flow, box(0.15, 3.1, 0.17, 0.03, 2), metal(0xa9b0b3, 0.3), -1.44 + k * 0.36, 0, -s * 0.07);
       add(flow, box(0.62, 1.0, 0.12, 0.03), metal(C.brass, 0.28), -dir * 1.2, 2.35, s * 0.1);
-      const jack = add(flow, cyl(0.3, 0.3, 0.75), plastic((name === 'electrolyser') === (s < 0) ? 0xc02418 : 0x141617, 0.35), -dir * 1.2, 3.05, s * 0.1);
+      const jack = add(flow, cyl(0.3, 0.3, 0.75), plastic(s < 0 ? 0xc02418 : 0x141617, 0.35), -dir * 1.2, 3.05, s * 0.1);
       add(jack, cyl(0.36, 0.36, 0.12), jack.material, 0, -0.32, 0);
       const ring = roundedRect(4.7, 4.7, 0.15);
       const hole = roundedRect(3.15, 3.15, 0.1); ring.holes.push(new THREE.Path(hole.getPoints(8).reverse()));
@@ -366,7 +367,7 @@ export function createLab() {
   const ventTex = canvasTexture(512, 256, (g) => { g.fillStyle = '#cfd2d2'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#4a4f52'; for (let k = 0; k < 11; k++) { g.beginPath(); g.roundRect(90 + k * 31, 60, 11, 136, 5); g.fill(); } });
   const words = (g, list, w, h, pw, ph, x, y, z, ink = '#e4e7e8') => { const d = decal(pw, ph, canvasTexture(w, h, (c) => { c.fillStyle = ink; c.textAlign = 'center'; for (const [t, a, b, s = 40, q = 500] of list) { c.font = `${q} ${s}px Archivo, sans-serif`; c.fillText(t, a, b); } })); d.position.set(x, y, z); g.add(d); };
 
-  const supply = part('supply', V(-29.5, BENCH, 1.5), V(-5.5, 0, 0), 'DC supply', [0, 9.4, 0]);
+  const supply = part('supply', V(-31, BENCH, 2), V(-5.5, 0, 0), 'DC supply', [0, 9.4, 0]);
   supply.rotation.y = 0.72;
   add(supply, box(13, 7.6, 8, 0.25), plastic(0xcfd2d2, 0.55), 0, 4.1, 0);
   const vent = decal(6, 4, ventTex, { transparent: false, roughness: 0.55 }); vent.rotation.y = -Math.PI / 2; vent.position.set(-6.51, 4.2, 0); supply.add(vent);
@@ -465,20 +466,21 @@ export function createLab() {
   { const a = tankPort('h2tank', 2), b = gasPort(FC, 1); link('H2 feed', [a, off(a, 0.4, 0, 0.9), [-0.9, 3.1, 7.6], [-1.1, 3.2, 9.2], off(b, 0.8), b], 'hose', fcOn); }
   { const a = tankPort('o2tank', 2), b = gasPort(FC, -1); link('O2 feed', [a, off(a, 0.1, -0.2, 1), [-9.4, 2.7, 9.4], off(b, -0.9), b], 'hose', fcOn); }
   const sup = (x, y, z) => on('supply', x, y, z), box2 = (x, y, z) => on('loadbox', x, y, z, V(BOX2, BENCH, 23)), box5 = (x, y, z) => on('loadbox', x, y, z, V(BOX5, BENCH, 23));
-  { const a = sup(1.2, 1.7, 5.1), b = jack(E, -1); link('dc+', [a, off(a, 1.4, -0.6, 1.2), [-21.6, 0.9, 2.6], [-17.5, 0.5, 0.2], [-13.2, 3.6, -2.6], off(b, -0.6, 1.5), b], 'wire', viaDc, RED); }
-  { const a = sup(-1.2, 1.7, 5.1), b = jack(E, 1); link('dc-', [b, off(b, -0.8, 1.9, 0.2), [-13, 4.2, -1.8], [-17.6, 0.5, 1.3], [-21.6, 0.9, 3.8], off(a, 1.4, -0.7, 1.4), a], 'wire', viaDc, BLACK); }
-  const cell1 = [-11.35, 1, PANEL_C.z + 1.2], cell2 = [-11.35, 1, PANEL_C.z - 1.2];
-  { const b = jack(E, -1); link('sun+', [cell1, off(cell1, 1.2, 0.2), [-9.8, 3.4, -6.6], off(b, -0.3, 1.4, -0.6), b], 'wire', viaSun, RED); }
-  { const b = jack(E, 1); link('sun-', [b, off(b, 0.5, 1.4, -0.7), [-7.4, 3.4, -7.8], off(cell2, 1.6, 0.2), cell2], 'wire', viaSun, BLACK); }
+  // The supply leads run through the open strip between the solar module and the oxygen tank
+  { const a = sup(1.2, 1.7, 5.1), b = jack(E, -1); link('dc+', [a, off(a, 1.4, -0.6, 1.2), [-23.4, -1.5, 3.6], [-21, 0.3, 2.4], [-17.2, 0.3, 0.4], [-14, 0.5, -1.7], [-12.7, 3.4, -2.8], [-11, 6.3, -3.1], off(b, -0.4, 1.8, 0.2), b], 'wire', viaDc, RED); }
+  { const a = sup(-1.2, 1.7, 5.1), b = jack(E, 1); link('dc-', [b, off(b, -0.3, 2.3, 0.7), [-10.8, 6.9, -2.2], [-12.9, 4.2, -2], [-14.3, 0.5, -0.7], [-17.2, 0.3, 1.5], [-21, 0.3, 3.6], [-23.4, -1.5, 4.8], off(a, 1.4, -0.7, 1.4), a], 'wire', viaDc, BLACK); }
+  const TX = PANEL_C.x + 3.35, cell1 = [TX, 1, PANEL_C.z + 1.2], cell2 = [TX, 1, PANEL_C.z - 1.2];
+  { const b = jack(E, -1); link('sun+', [cell1, off(cell1, 1.1, 0.1, 0.2), [-10.6, 3.2, -7.6], off(b, -0.3, 1.6, -0.9), b], 'wire', viaSun, RED); }
+  { const b = jack(E, 1); link('sun-', [b, off(b, 0.4, 1.7, -0.9), [-8.2, 3.2, -9.2], off(cell2, 1.6, 0.1, 0), cell2], 'wire', viaSun, BLACK); }
   { const a = box2(2.2, 1.9, 2.4), b = box2(3.6, 1.9, 2.4);
-    link('sun box+', [cell1, off(cell1, 0.7, -0.4, 1.2), [-11.6, 0.2, -1.2], [-16, 0.2, 1.4], [-16.6, 0.2, 9], [-16.4, 0.25, 14.6], [-16, -1.6, 16.6], [-10.6, -2.6, 18.6], [-9.4, -1.6, 24], off(a, 0.9, 1.2, 0.8), a], 'wire', toBox2, RED);
-    link('sun box-', [b, off(b, 1.2, 0.9, 0.5), [-8.6, -1.6, 24], [-9.8, -2.6, 18], [-15.2, -1.6, 16.6], [-15.6, 0.25, 14.6], [-15.8, 0.2, 9], [-15.2, 0.2, 2.1], [-10.9, 0.2, -0.9], off(cell2, 0.8, -0.4, 2.4), cell2], 'wire', toBox2, BLACK); }
+    link('sun box+', [cell1, off(cell1, 0.8, -0.5, 0.9), [-12.3, 0.25, -4.6], [-15.6, 0.25, 0.4], [-16.6, 0.3, 9], [-16.4, 0.5, 14.4], [-16, -1.2, 16.9], [-10.6, -2.6, 18.6], [-9.4, -1.6, 24], off(a, 0.9, 1.2, 0.8), a], 'wire', toBox2, RED);
+    link('sun box-', [b, off(b, 1.2, 0.9, 0.5), [-8.6, -1.6, 24], [-9.8, -2.6, 18], [-15.2, -1.2, 16.9], [-15.6, 0.5, 14.4], [-15.6, 0.3, 9], [-14.7, 0.25, 1.1], [-11.4, 0.25, -4.4], off(cell2, 1.3, -0.5, 1), cell2], 'wire', toBox2, BLACK); }
   { const a = jack(FC, -1), b = jack(FC, 1), p = box5(2.2, 1.9, 2.4), q = box5(3.6, 1.9, 2.4);
     link('box5+', [a, off(a, 0.2, 1.5, 0.7), [-3.4, 3.6, 14.4], [-0.6, -0.4, 16.6], [3, -2.6, 19], [3.6, -1.4, 24], off(p, 0.9, 1.2, 0.8), p], 'wire', toBox5, RED);
     link('box5-', [q, off(q, 1.2, 0.9, 0.5), [4.6, -1.4, 24], [4.2, -2.6, 18.6], [0.6, -0.4, 16.2], [-2.2, 3.4, 14], off(b, 0.3, 1.5, 0.6), b], 'wire', toBox5, BLACK);
     const f1 = on('fan', 2.4, HUB, -0.4), f2 = on('fan', 2.4, HUB, 0.4);
-    link('fan+', [a, off(a, 0.5, 1.5, 0.7), [-1.6, 2.6, 12.4], [1.6, 0.2, 10.6], [8, 0.2, 4.4], [12, 0.2, 0.6], [12.4, 2.2, -1.2], off(f1, 0.6, -0.1), f1], 'wire', toFan, RED);
-    link('fan-', [f2, off(f2, 0.8, -0.1, 0.1), [12.9, 2, -0.2], [12.4, 0.2, 1.6], [8.4, 0.2, 5.3], [2, 0.2, 11.6], [-1.4, 2.4, 13.2], off(b, 0.4, 1.5, 0.6), b], 'wire', toFan, BLACK); }
+    link('fan+', [a, off(a, 0.5, 1.5, 0.7), [-1.6, 2.6, 12.4], [1.6, 0.5, 10.6], [5, 0.45, 7.4], [8, 0.45, 4.4], [11.6, 0.5, 1], [12.4, 2.2, -1.2], off(f1, 0.6, -0.1), f1], 'wire', toFan, RED);
+    link('fan-', [f2, off(f2, 0.8, -0.1, 0.1), [12.9, 2, -0.2], [12.1, 0.5, 1.9], [8.4, 0.45, 5.4], [5.4, 0.45, 8.4], [2, 0.5, 11.6], [-1.4, 2.4, 13.2], off(b, 0.4, 1.5, 0.6), b], 'wire', toFan, BLACK); }
 
   const live = { explode: 0, spin: 0, supply: 1, loadbox: 0, rig: 0 };
   const toward = (k, on, dt) => { live[k] += ((on ? 1 : 0) - live[k]) * Math.min(1, dt * 7); if (Math.abs(live[k] - (on ? 1 : 0)) < 0.004) live[k] = on ? 1 : 0; };
@@ -564,13 +566,15 @@ export function createLab() {
     for (const t of labels) { t.visible = t.parent.visible; t.element.classList.toggle('off', !opts.labels); }
   }
 
-  const FOCUS = { base: [0, -1, 0, 44], solar: [-15, 3.6, -8.3, 16], fan: [0, 3.2, 0, 10], h2tank: [0, 4.6, 0, 11], o2tank: [0, 4.6, 0, 11], electrolyser: [0, 2.4, 0, 9], fuelcell: [0, 2.4, 0, 9], supply: [0, 4.2, 0, 17], loadbox: [0, 2.6, 0, 13] };
+  const FOCUS = { base: [0, -1, 0, 44], solar: [-16.4, 3.2, -10.1, 14], fan: [0, 3.2, 0, 10], h2tank: [0, 4.6, 0, 11], o2tank: [0, 4.6, 0, 11], electrolyser: [0, 2.4, 0, 9], fuelcell: [0, 2.4, 0, 9], supply: [0, 4.2, 0, 17], loadbox: [0, 2.6, 0, 13] };
   function focusOf(name, explode) {
     const p = parts[name], [x, y, z, size] = FOCUS[name];
     return { at: p.home.clone().addScaledVector(p.away, explode).add(V(x, y, z)), size: size * (1 + (name === 'electrolyser' || name === 'fuelcell' ? explode : 0)) };
   }
   return {
-    scene, parts, update, focusOf, targets: Object.values(parts).map((p) => p.group), lampTarget: grab,
+    scene, parts, links, update,
+    // Where a tour callout attaches: a part, one layer of a cell ('fuelcell/2'), the lamp, or the scene itself
+    anchor: (p) => { if (p.lamp) return lamp; const [name, k] = (p.on ?? '').split('/'); return k ? { electrolyser: ely, fuelcell: fc }[name].layers[+k] : parts[name]?.group ?? scene; }, focusOf, targets: Object.values(parts).map((p) => p.group), lampTarget: grab,
     lampPlane: { centre: () => PANEL_C.clone().add(rig.position), n: PANEL_N, side: V(0, 0, 1) },
     setShadows(on) { key.castShadow = on; },
     // Jump straight to the resting state, for seeking in the tour
